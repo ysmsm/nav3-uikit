@@ -21,7 +21,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -117,13 +120,15 @@ internal data class TabLabel(
  * when the same key is on two back stacks.
  *
  * A screen hides the tab bar from its own state with [NativeTabBarHidden], and from its metadata
- * with [NativeNavigation.tabBarHidden].
+ * with [NativeNavigation.tabBarHidden]. [tabBarColors] sets the colors of the tab icons, titles, and
+ * badges.
  *
  * Other platforms show the selected tab's back stack in a `NavDisplay` that receives the scene and
  * transition parameters, with [tabBar] below it; pass the app's own tab bar there. [tabBar] is
- * hidden while a screen calls [NativeTabBarHidden]. System back at the root of any tab but the
- * first selects the first tab, as in Navigation 3's multiple back stack recipe. iOS ignores
- * [tabBar] and the transition parameters.
+ * hidden while a screen calls [NativeTabBarHidden]. The default [tabBar] uses [tabBarColors]; an
+ * app's own [tabBar] is not affected by them. System back at the root of any tab but the first
+ * selects the first tab, as in Navigation 3's multiple back stack recipe. iOS ignores [tabBar] and
+ * the transition parameters.
  */
 @Composable
 public fun <T : Any> NativeTabDisplay(
@@ -151,7 +156,10 @@ public fun <T : Any> NativeTabDisplay(
     predictivePopTransitionSpec:
         AnimatedContentTransitionScope<Scene<T>>.(@NavigationEvent.SwipeEdge Int) -> ContentTransform =
         defaultPredictivePopTransitionSpec(),
-    tabBar: @Composable () -> Unit = { DefaultTabBar(tabs.map { it.label }, selectedTab, onTabSelected) },
+    tabBarColors: NativeTabBarColors = NativeTabBarColors(),
+    tabBar: @Composable () -> Unit = {
+        DefaultTabBar(tabs.map { it.label }, selectedTab, onTabSelected, tabBarColors)
+    },
     entryProvider: (key: T) -> NavEntry<T>,
 ) {
     require(tabs.isNotEmpty()) { "NativeTabDisplay needs at least one tab" }
@@ -178,6 +186,7 @@ public fun <T : Any> NativeTabDisplay(
             popTransitionSpec = popTransitionSpec,
             predictivePopTransitionSpec = predictivePopTransitionSpec,
         ),
+        tabBarColors = tabBarColors,
         tabBar = tabBar,
         modifier = modifier,
     )
@@ -198,9 +207,9 @@ public fun <T : Any> NativeTabDisplay(
  * tab bar called, such as the recipe's `addTopLevel`. [onBack] removes the last entry by default,
  * as in `NavDisplay`.
  *
- * On iOS this is the same `UITabBarController` as the [NativeTab] overload. Each tab shows its part
- * of [backStack]; a tab that occurs twice shows its last part, and a tab that is not in [backStack]
- * is empty until it is selected. When UIKit pops screens on its own, [onBack] is called once per
+ * On iOS this is the same `UITabBarController` as the [NativeTab] overload, and [tabBarColors]
+ * works as there. Each tab shows its part of [backStack]; a tab that occurs twice shows its last
+ * part, and a tab that is not in [backStack] is empty until it is selected. When UIKit pops screens on its own, [onBack] is called once per
  * removed entry; those screens are always the last entries of [backStack], because only the
  * selected tab is on screen. UIKit has no back action at a tab's root, so the order of the tabs
  * in [backStack] only matters on other platforms.
@@ -239,11 +248,13 @@ public fun <T : Any> NativeTabDisplay(
     predictivePopTransitionSpec:
         AnimatedContentTransitionScope<Scene<T>>.(@NavigationEvent.SwipeEdge Int) -> ContentTransform =
         defaultPredictivePopTransitionSpec(),
+    tabBarColors: NativeTabBarColors = NativeTabBarColors(),
     tabBar: @Composable () -> Unit = {
         DefaultTabBar(
             tabs = tabs.map { it.label },
             selectedTab = tabParts(backStack, tabs.map { it.key }).selected,
             onTabSelected = { onTabSelected(tabs[it].key) },
+            colors = tabBarColors,
         )
     },
     entryProvider: (key: T) -> NavEntry<T>,
@@ -273,6 +284,7 @@ public fun <T : Any> NativeTabDisplay(
             popTransitionSpec = popTransitionSpec,
             predictivePopTransitionSpec = predictivePopTransitionSpec,
         ),
+        tabBarColors = tabBarColors,
         tabBar = tabBar,
         modifier = modifier,
     )
@@ -310,16 +322,26 @@ internal expect fun <T : Any> PlatformStackTabDisplay(
     onTabSelected: (index: Int) -> Unit,
     onBack: () -> Unit,
     options: NavDisplayOptions<T>,
+    tabBarColors: NativeTabBarColors,
     tabBar: @Composable () -> Unit,
     modifier: Modifier,
 )
 
-/** A plain row of tab icons and titles, for platforms where the app passes no tab bar of its own. */
+/**
+ * A plain row of tab icons and titles, for platforms where the app passes no tab bar of its own.
+ * An icon is tinted only when [colors] sets a color for it, so a multicolored icon stays as it is.
+ */
 @Composable
-private fun DefaultTabBar(tabs: List<TabLabel>, selectedTab: Int, onTabSelected: (Int) -> Unit) {
+private fun DefaultTabBar(
+    tabs: List<TabLabel>,
+    selectedTab: Int,
+    onTabSelected: (Int) -> Unit,
+    colors: NativeTabBarColors,
+) {
     Row(Modifier.fillMaxWidth()) {
         tabs.forEachIndexed { index, tab ->
             val selected = index == selectedTab
+            val color = if (selected) colors.selectedIcon else colors.unselectedIcon
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -329,16 +351,26 @@ private fun DefaultTabBar(tabs: List<TabLabel>, selectedTab: Int, onTabSelected:
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                tab.icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(24.dp)) }
+                tab.icon?.let { icon ->
+                    Image(
+                        icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        colorFilter = if (color.isSpecified) ColorFilter.tint(color) else null,
+                    )
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BasicText(
                         tab.title,
-                        style = TextStyle(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
+                        style = TextStyle(
+                            color = color,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        ),
                     )
-                    tab.badge?.let { DefaultBadge(it) }
+                    tab.badge?.let { DefaultBadge(it, colors) }
                 }
             }
         }
@@ -346,13 +378,13 @@ private fun DefaultTabBar(tabs: List<TabLabel>, selectedTab: Int, onTabSelected:
 }
 
 @Composable
-private fun DefaultBadge(text: String) {
+private fun DefaultBadge(text: String, colors: NativeTabBarColors) {
     BasicText(
         text,
         modifier = Modifier
-            .background(Color(0xFFFF3B30), RoundedCornerShape(percent = 50))
+            .background(colors.badge.takeOrElse { Color(0xFFFF3B30) }, RoundedCornerShape(percent = 50))
             .padding(horizontal = 6.dp),
-        style = TextStyle(color = Color.White, fontSize = 12.sp),
+        style = TextStyle(color = colors.badgeContent.takeOrElse { Color.White }, fontSize = 12.sp),
     )
 }
 
@@ -382,6 +414,7 @@ internal expect fun <T : Any> PlatformTabDisplay(
     onTabSelected: (index: Int) -> Unit,
     onBack: (tab: Int) -> Unit,
     options: NavDisplayOptions<T>,
+    tabBarColors: NativeTabBarColors,
     tabBar: @Composable () -> Unit,
     modifier: Modifier,
 )

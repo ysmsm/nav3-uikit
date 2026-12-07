@@ -177,9 +177,27 @@ fun DetailScreen() {
 }
 ```
 
+### Tab bar colors
+
+`tabBarColors` sets the colors of the tab icons and titles and of the badges. A color left at `Color.Unspecified` keeps the system color. On iOS the colors go into the tab bar's item appearance, and the tab bar's background and material stay with the system. The Liquid Glass tab bar of iOS 27 draws unselected tabs in the system color, whatever `unselectedIcon` is.
+
+```kotlin
+NativeTabDisplay(
+    tabs = tabs,
+    selectedTab = selected,
+    onTabSelected = { selected = it },
+    tabBarColors = NativeTabBarColors(
+        selectedIcon = Brand.primary,
+        badge = Brand.accent,
+        badgeContent = Color.White,
+    ),
+    entryProvider = entryProvider { /* entries for every tab */ },
+)
+```
+
 ## On Android and desktop
 
-`NativeNavDisplay` passes every parameter to `NavDisplay`. `NativeTabDisplay` shows a `NavDisplay` above its `tabBar` slot, which defaults to a plain row of tab icons, titles, and badges; pass the app's own tab bar there. The slot is hidden while a screen calls `NativeTabBarHidden`. Back behaves as before: the single back stack overload follows the back stack exactly, and the per-tab overload returns to the first tab from the root of any other tab.
+`NativeNavDisplay` passes every parameter to `NavDisplay`. `NativeTabDisplay` shows a `NavDisplay` above its `tabBar` slot, which defaults to a plain row of tab icons, titles, and badges in the `tabBarColors`; pass the app's own tab bar there. The slot is hidden while a screen calls `NativeTabBarHidden`. Back behaves as before: the single back stack overload follows the back stack exactly, and the per-tab overload returns to the first tab from the root of any other tab.
 
 ## Compatibility
 

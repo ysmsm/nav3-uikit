@@ -20,6 +20,7 @@ internal actual fun <T : Any> PlatformTabDisplay(
     onTabSelected: (index: Int) -> Unit,
     onBack: (tab: Int) -> Unit,
     options: NavDisplayOptions<T>,
+    tabBarColors: NativeTabBarColors,
     tabBar: @Composable () -> Unit,
     modifier: Modifier,
 ) {
@@ -43,6 +44,7 @@ internal actual fun <T : Any> PlatformStackTabDisplay(
     onTabSelected: (index: Int) -> Unit,
     onBack: () -> Unit,
     options: NavDisplayOptions<T>,
+    tabBarColors: NativeTabBarColors,
     tabBar: @Composable () -> Unit,
     modifier: Modifier,
 ) {

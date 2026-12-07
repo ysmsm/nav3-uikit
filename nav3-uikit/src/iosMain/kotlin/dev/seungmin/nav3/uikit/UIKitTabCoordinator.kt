@@ -45,6 +45,12 @@ internal class UIKitTabCoordinator<T : Any>(
     private val iconSources = mutableListOf<Any?>()
     private var selectedTab = 0
 
+    /** The colors in the tab bar's appearances; unspecified colors leave them untouched. */
+    private var colors = NativeTabBarColors()
+
+    /** The tab bar's appearances before [colors] first changed them. */
+    private var systemAppearances: SystemTabBarAppearances? = null
+
     /** Whether this coordinator hid the tab bar for [NativeTabBarHidden]. */
     private var hiddenByContent = false
 
@@ -64,6 +70,7 @@ internal class UIKitTabCoordinator<T : Any>(
         entries: List<List<NavEntry<T>>>,
         overlays: List<Map<Any, @Composable () -> Unit>>,
         selectedTab: Int,
+        colors: NativeTabBarColors,
         parentLocals: CompositionLocalContext,
     ) {
         if (disposed) return
@@ -87,7 +94,42 @@ internal class UIKitTabCoordinator<T : Any>(
 
         val wanted = uiTabs[selectedTab]
         if (tabBarController.selectedTab != wanted) tabBarController.selectedTab = wanted
+        updateColors(colors)
         updateTabBarHidden()
+    }
+
+    /**
+     * Makes UIKit draw every tab item again. A tab item that is already on screen keeps the colors
+     * it was drawn with when only the appearance changes: on iOS 27 a color that the appearance
+     * no longer sets stays, and a color it sets again after that does not show.
+     */
+    private fun redrawTabItems() {
+        uiTabs.forEach { tab ->
+            val image = tab.image
+            tab.image = null
+            tab.image = image
+            val badge = tab.badgeValue
+            tab.badgeValue = null
+            tab.badgeValue = badge
+        }
+    }
+
+    /**
+     * Puts [colors] into the tab bar's appearances. Each appearance is a copy of the tab bar's own,
+     * so everything but the item colors stays as the system made it. The scroll edge appearance
+     * is only set when the system set one: without it, UIKit derives the scroll edge look from the
+     * standard appearance, with a transparent background, and so also takes its colors.
+     */
+    private fun updateColors(colors: NativeTabBarColors) {
+        if (colors == this.colors) return
+        this.colors = colors
+        val tabBar = tabBarController.tabBar
+        val system = systemAppearances
+            ?: SystemTabBarAppearances(tabBar.standardAppearance, tabBar.scrollEdgeAppearance)
+                .also { systemAppearances = it }
+        tabBar.standardAppearance = system.standard.withColors(colors)
+        tabBar.scrollEdgeAppearance = system.scrollEdge?.withColors(colors)
+        redrawTabItems()
     }
 
     /**

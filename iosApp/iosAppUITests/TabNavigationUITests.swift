@@ -215,10 +215,55 @@ final class TabNavigationUITests: SampleUITestCase {
         expectBackStack("Profile: Profile")
         expectTabBar(shown: false, "tab bar shown while the Profile tab is expanded")
     }
+}
 
+/// Drives the tab sample with `NAV3_TAB_COLORS`, which gives the tab bar's icons and badges colors
+/// of the app's own. XCUITest cannot read colors, so the test checks that tabs, badges, and hiding
+/// the tab bar work as without colors, and attaches screenshots that show the colors.
+final class ColoredTabBarUITests: SampleUITestCase {
+    override var sample: String? { "tabs" }
+    override var environment: [String: String] { ["NAV3_TAB_COLORS": "1"] }
+
+    func testTabsWorkWithColors() {
+        expectBackStack("Home: Home")
+        snapshot("colored")
+
+        selectTab("Search")
+        expectBackStack("Search: SearchHome")
+        XCTAssertTrue(isTabSelected("Search"))
+        tap("Add Home badge")
+        let home = tabButton("Home")
+        XCTAssertTrue(waitForValue(of: home) { $0.contains("1") }, "no badge: \(home.debugDescription)")
+        snapshot("colored-badge")
+
+        selectTab("Profile")
+        expectBackStack("Profile: Profile")
+        tap("Expand")
+        expectTabBar(shown: false, "tab bar still shown while expanded")
+        tap("Collapse")
+        expectTabBar(shown: true, "tab bar not back after collapsing")
+
+        // Back to the system colors, and colored again, with the badge still on the Home tab.
+        selectTab("Search")
+        tap("Use system tab colors")
+        expectVisible("Use sample tab colors")
+        settle()
+        snapshot("system-colors")
+        tap("Use sample tab colors")
+        expectVisible("Use system tab colors")
+        settle()
+        snapshot("colored-again")
+        XCTAssertTrue(waitForValue(of: home) { $0.contains("1") }, "badge lost: \(home.debugDescription)")
+        selectTab("Home")
+        expectBackStack("Home: Home")
+        XCTAssertTrue(isTabSelected("Home"))
+    }
+}
+
+private extension SampleUITestCase {
     /// Waits for UIKit's transitions, then for the tab bar to be usable or not, judged by the
     /// Search tab button.
-    private func expectTabBar(shown: Bool, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
+    func expectTabBar(shown: Bool, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
         settle()
         let search = tabButton("Search")
         let deadline = Date().addingTimeInterval(3)
@@ -230,7 +275,7 @@ final class TabNavigationUITests: SampleUITestCase {
         XCTFail(message, file: file, line: line)
     }
 
-    private func waitForValue(of element: XCUIElement, _ matches: (String) -> Bool) -> Bool {
+    func waitForValue(of element: XCUIElement, _ matches: (String) -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(5)
         repeat {
             if element.exists, matches(element.value as? String ?? "") { return true }
