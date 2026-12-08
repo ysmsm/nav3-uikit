@@ -4,6 +4,8 @@ Every user-visible change to `dev.seungmin.nav3:nav3-uikit` is recorded here, in
 
 ## [Unreleased]
 
+## [0.1.0-dev02] - 2026-12-08
+
 The library now implements what Navigation 3 supports on each platform and hands the app the UIKit objects, instead of describing bars, tabs, and sheets in its own types. On iOS the app sets titles, bar buttons, tab images, badges, colors, and sheet detents on the `UINavigationItem`, `UITab`, `UITabBarController`, and `UISheetPresentationController` it is given. Code written for 0.1.0-dev01 needs changes; the README shows the new API.
 
 ### Added
@@ -50,5 +52,6 @@ The first public build on Maven Central. The API is experimental and may change 
 - `NativeNavigationViewController`, the iOS root view controller, which the tab bar needs on an open iPhone Duo.
 - On Android and desktop, `NativeNavDisplay` and `NativeTabDisplay` fall back to `NavDisplay`.
 
-[Unreleased]: https://github.com/ysmsm/nav3-uikit/compare/v0.1.0-dev01...HEAD
+[Unreleased]: https://github.com/ysmsm/nav3-uikit/compare/v0.1.0-dev02...HEAD
+[0.1.0-dev02]: https://github.com/ysmsm/nav3-uikit/compare/v0.1.0-dev01...v0.1.0-dev02
 [0.1.0-dev01]: https://github.com/ysmsm/nav3-uikit/releases/tag/v0.1.0-dev01

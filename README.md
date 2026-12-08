@@ -59,7 +59,7 @@ The library is on Maven Central. Depend on it from `commonMain`:
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("dev.seungmin.nav3:nav3-uikit:0.1.0-dev01")
+            implementation("dev.seungmin.nav3:nav3-uikit:0.1.0-dev02")
         }
     }
 }

@@ -59,7 +59,7 @@ nav3-uikit는 Navigation 3의 iOS 구현입니다. 백 스택, 탭, 시트를 UI
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("dev.seungmin.nav3:nav3-uikit:0.1.0-dev01")
+            implementation("dev.seungmin.nav3:nav3-uikit:0.1.0-dev02")
         }
     }
 }
