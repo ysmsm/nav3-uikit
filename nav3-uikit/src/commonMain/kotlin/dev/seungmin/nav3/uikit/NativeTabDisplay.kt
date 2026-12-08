@@ -4,29 +4,14 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SizeTransform
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavEntryDecorator
+import androidx.navigation3.runtime.get
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
@@ -39,56 +24,16 @@ import androidx.navigation3.ui.defaultTransitionSpec
 import androidx.navigationevent.NavigationEvent
 
 /**
- * One top-level destination of [NativeTabDisplay], with its own back stack.
+ * Displays several Navigation 3 back stacks behind a tab bar, one back stack per tab, as in
+ * Navigation 3's multiple back stack recipe.
  *
- * The tab's icon is [systemImage], an SF Symbol name, on iOS when it is set, and [icon] otherwise.
- * iOS draws [icon] as a template image, so the tab bar tints it for the selected and unselected
- * states. Other platforms draw [icon] in the default tab bar.
- */
-public class NativeTab<out T : Any>(
-    public val backStack: List<T>,
-    public val title: String,
-    public val icon: Painter? = null,
-    public val systemImage: String? = null,
-) {
-    /** A tab whose icon is the SF Symbol [icon] on iOS. */
-    public constructor(backStack: List<T>, title: String, icon: String) :
-        this(backStack, title, icon = null, systemImage = icon)
-
-    internal val label: TabLabel get() = TabLabel(title, icon, systemImage)
-}
-
-/**
- * One top-level destination of the single back stack [NativeTabDisplay]: the tab whose back stack
- * starts at [key]. The icon follows the same rules as [NativeTab].
- */
-public class NativeTabRoot<out T : Any>(
-    public val key: T,
-    public val title: String,
-    public val icon: Painter? = null,
-    public val systemImage: String? = null,
-) {
-    /** A tab whose icon is the SF Symbol [icon] on iOS. */
-    public constructor(key: T, title: String, icon: String) :
-        this(key, title, icon = null, systemImage = icon)
-
-    internal val label: TabLabel get() = TabLabel(title, icon, systemImage)
-}
-
-/** What the tab bar shows for one tab. */
-internal data class TabLabel(val title: String, val icon: Painter?, val systemImage: String?) {
-    /** What the tab's image is made from. */
-    val iconSource: Any? get() = systemImage ?: icon
-}
-
-/**
- * Displays several Navigation 3 back stacks behind a bottom tab bar.
- *
- * On iOS this is a `UITabBarController` whose tabs each hold a `UINavigationController`, so the
- * system decides where the tab bar goes: at the bottom on most iPhones, in the side bar on
- * iPhone Duo, or as a sidebar where one is available. Each tab behaves like [NativeNavDisplay]:
- * native pushes, swipe-back, sheets, overlays from [sceneStrategies], and per-entry metadata from
- * [NativeNavigation].
+ * On iOS this is a `UITabBarController` whose tabs each hold a `UINavigationController` that
+ * behaves like [NativeNavDisplay]: native pushes, swipe-back, sheets, overlays from
+ * [sceneStrategies], and per-entry metadata from [NativeNavigation]. The system decides where the
+ * tab bar goes: at the bottom on most iPhones, in the side bar on iPhone Duo, or as a sidebar where
+ * one is available. The app makes each tab's `UITab`, with its title and image, in
+ * `NativeNavigationConfiguration.tab`. Other platforms, and iOS with `NativeContainers.Compose`,
+ * show the selected back stack in a `NavDisplay` with [tabBar] below it.
  *
  * The caller owns the selection and the back stacks, as `NavDisplay`'s caller owns its back stack.
  * When the user picks another tab in the tab bar, [onTabSelected] is called with its index, and the
@@ -101,20 +46,25 @@ internal data class TabLabel(val title: String, val icon: Painter?, val systemIm
  * ViewModels survive tab switches. Entries of different tabs never share decorator state, even
  * when the same key is on two back stacks.
  *
- * Other platforms show the selected tab's back stack in a `NavDisplay` that receives the scene and
- * transition parameters, with [tabBar] below it; pass the app's own tab bar there. System back at
- * the root of any tab but the first selects the first tab, as in Navigation 3's multiple back
- * stack recipe. iOS ignores [tabBar] and the transition parameters.
+ * On other platforms the `NavDisplay` receives the scene and transition parameters, and [tabBar]
+ * is left out while an entry above the selected tab's root has [NativeNavigation.TabBarHidden].
+ * System back at the root of any tab but the first selects the first tab, as in Navigation 3's
+ * multiple back stack recipe. iOS ignores the transition parameters.
+ *
+ * @param tabBar the tab bar on Android and desktop, and on iOS with `NativeContainers.Compose`.
+ * With UIKit containers on iOS it is composed without taking space or showing anything, with
+ * `LocalNativeTabs` set, so it can update the tabs.
  */
 @Composable
 public fun <T : Any> NativeTabDisplay(
-    tabs: List<NativeTab<T>>,
+    backStacks: List<List<T>>,
     selectedTab: Int,
     onTabSelected: (index: Int) -> Unit,
+    tabBar: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.TopStart,
     onBack: (tab: Int) -> Unit = { tab ->
-        val backStack = tabs[tab].backStack
+        val backStack = backStacks[tab]
         if (backStack is MutableList<T>) {
             backStack.removeLastOrNull()
         }
@@ -132,19 +82,18 @@ public fun <T : Any> NativeTabDisplay(
     predictivePopTransitionSpec:
         AnimatedContentTransitionScope<Scene<T>>.(@NavigationEvent.SwipeEdge Int) -> ContentTransform =
         defaultPredictivePopTransitionSpec(),
-    tabBar: @Composable () -> Unit = { DefaultTabBar(tabs.map { it.label }, selectedTab, onTabSelected) },
     entryProvider: (key: T) -> NavEntry<T>,
 ) {
-    require(tabs.isNotEmpty()) { "NativeTabDisplay needs at least one tab" }
-    require(selectedTab in tabs.indices) { "selectedTab $selectedTab is not a tab index" }
+    require(backStacks.isNotEmpty()) { "NativeTabDisplay needs at least one tab" }
+    require(selectedTab in backStacks.indices) { "selectedTab $selectedTab is not a tab index" }
 
     // Decorating every tab, not just the selected one, keeps the hidden tabs' entries out of
     // Navigation 3's pop handling while they are off screen.
-    val entries = tabs.mapIndexed { index, tab ->
-        key(index) { rememberTabEntries(index, tab.backStack, entryDecorators, entryProvider) }
+    val entries = backStacks.mapIndexed { index, backStack ->
+        key(index) { rememberTabEntries(index, backStack, entryDecorators, entryProvider) }
     }
     PlatformTabDisplay(
-        tabs = tabs.map { it.label },
+        roots = backStacks.map { it.firstOrNull() },
         entries = entries,
         selectedTab = selectedTab,
         onTabSelected = onTabSelected,
@@ -165,41 +114,50 @@ public fun <T : Any> NativeTabDisplay(
 }
 
 /**
- * Displays one Navigation 3 back stack that holds several tabs behind a bottom tab bar.
+ * Displays one Navigation 3 back stack that holds several tabs, each starting at one of
+ * [tabRoots], as the `TopLevelBackStack` of Navigation 3's `commonui` recipe does.
  *
  * This is the shape of an app that passes a single back stack to `NavDisplay` and draws its own
  * tab bar next to it: each tab's back stack starts at that tab's root key, and the back stack
- * holds the visited tabs one after another, as the `TopLevelBackStack` of Navigation 3's
- * `commonui` recipe does. For example, `[Home, Detail(1), Search, Detail(2)]` holds the Home tab
- * `[Home, Detail(1)]` and the Search tab `[Search, Detail(2)]`. The tab whose root key comes last is the selected one, so the
- * back stack is the only state the display reads. [backStack] must start with one of the [tabs]
- * keys, because a key before the first tab root would belong to no tab.
+ * holds the visited tabs one after another. For example, `[Home, Detail(1), Search, Detail(2)]`
+ * holds the Home tab `[Home, Detail(1)]` and the Search tab `[Search, Detail(2)]`. The tab whose
+ * root key comes last is the selected one, so the back stack is the only state the display reads.
+ * [backStack] must start with one of the [tabRoots], because a key before the first tab root would
+ * belong to no tab.
  *
  * When the user picks a tab, [onTabSelected] is called with its root key; pass what the app's own
  * tab bar called, such as the recipe's `addTopLevel`. [onBack] removes the last entry by default,
  * as in `NavDisplay`.
  *
- * On iOS this is the same `UITabBarController` as the [NativeTab] overload. Each tab shows its part
- * of [backStack]; a tab that occurs twice shows its last part, and a tab that is not in [backStack]
- * is empty until it is selected. When UIKit pops screens on its own, [onBack] is called once per
- * removed entry; those screens are always the last entries of [backStack], because only the
- * selected tab is on screen. UIKit has no back action at a tab's root, so the order of the tabs
- * in [backStack] only matters on other platforms.
+ * On iOS this is the same `UITabBarController` as the `backStacks` overload, with each tab's
+ * `UITab` made by `NativeNavigationConfiguration.tab`. Each tab shows its part of [backStack]; a
+ * tab that occurs twice shows its last part, and a tab that is not in [backStack] is empty until it
+ * is selected. When UIKit pops screens on its own, [onBack] is called once per removed entry; those
+ * screens are always the last entries of [backStack], because only the selected tab is on screen.
+ * UIKit has no back action at a tab's root, so the order of the tabs in [backStack] only matters on
+ * other platforms.
  *
- * Other platforms show the whole [backStack] in a `NavDisplay` with [tabBar] below it, so system
+ * Other platforms, and iOS with `NativeContainers.Compose`, show the whole [backStack] in a
+ * `NavDisplay` with [tabBar] below it, so system
  * back follows [backStack] exactly as it did under `NavDisplay`, including from one tab's root to
- * the tab before it.
+ * the tab before it. [tabBar] is left out while an entry of the selected tab's part above its root
+ * has [NativeNavigation.TabBarHidden].
  *
  * The entries are decorated once, in [backStack] order, as `NavDisplay` decorates them. An entry
  * leaves composition and loses its decorator state when it leaves [backStack], so keep a tab's
  * entries in [backStack] while it is hidden if its screens should keep their state. To keep a
- * separate back stack per tab instead, use the [NativeTab] overload.
+ * separate back stack per tab instead, use the `backStacks` overload.
+ *
+ * @param tabBar the tab bar on Android and desktop, and on iOS with `NativeContainers.Compose`.
+ * With UIKit containers on iOS it is composed without taking space or showing anything, with
+ * `LocalNativeTabs` set, so it can update the tabs.
  */
 @Composable
 public fun <T : Any> NativeTabDisplay(
     backStack: List<T>,
-    tabs: List<NativeTabRoot<T>>,
-    onTabSelected: (key: T) -> Unit,
+    tabRoots: List<T>,
+    onTabSelected: (root: T) -> Unit,
+    tabBar: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.TopStart,
     onBack: () -> Unit = {
@@ -220,29 +178,21 @@ public fun <T : Any> NativeTabDisplay(
     predictivePopTransitionSpec:
         AnimatedContentTransitionScope<Scene<T>>.(@NavigationEvent.SwipeEdge Int) -> ContentTransform =
         defaultPredictivePopTransitionSpec(),
-    tabBar: @Composable () -> Unit = {
-        DefaultTabBar(
-            tabs = tabs.map { it.label },
-            selectedTab = tabParts(backStack, tabs.map { it.key }).selected,
-            onTabSelected = { onTabSelected(tabs[it].key) },
-        )
-    },
     entryProvider: (key: T) -> NavEntry<T>,
 ) {
-    require(tabs.isNotEmpty()) { "NativeTabDisplay needs at least one tab" }
+    require(tabRoots.isNotEmpty()) { "NativeTabDisplay needs at least one tab" }
     require(backStack.isNotEmpty()) { "NativeTabDisplay backstack cannot be empty" }
-    val roots = tabs.map { it.key }
-    require(roots.toSet().size == roots.size) { "NativeTabDisplay tab keys must be distinct" }
-    require(backStack.first() in roots) {
-        "NativeTabDisplay backstack must start with a tab key, but starts with ${backStack.first()}"
+    require(tabRoots.toSet().size == tabRoots.size) { "NativeTabDisplay tab roots must be distinct" }
+    require(backStack.first() in tabRoots) {
+        "NativeTabDisplay backstack must start with a tab root, but starts with ${backStack.first()}"
     }
 
     val entries = rememberDecoratedNavEntries(backStack, entryDecorators, entryProvider)
     PlatformStackTabDisplay(
-        tabs = tabs.map { it.label },
+        roots = tabRoots,
         entries = entries,
-        parts = tabParts(backStack, roots),
-        onTabSelected = { onTabSelected(tabs[it].key) },
+        parts = tabParts(backStack, tabRoots),
+        onTabSelected = { onTabSelected(tabRoots[it]) },
         onBack = onBack,
         options = NavDisplayOptions(
             contentAlignment = contentAlignment,
@@ -283,9 +233,21 @@ internal fun <T : Any> tabParts(backStack: List<T>, roots: List<T>): TabParts {
     return TabParts(ranges, selected)
 }
 
+/**
+ * Whether the tab bar is hidden for a tab whose back stack has entries with [metadata], first the
+ * root's: when an entry above the root has [NativeNavigation.TabBarHidden], as with UIKit's
+ * `hidesBottomBarWhenPushed`. The root's own metadata has no effect.
+ */
+internal fun hidesTabBar(metadata: List<Map<String, Any>>): Boolean =
+    metadata.drop(1).any { it[NativeNavigation.TabBarHidden] == true }
+
+/**
+ * Shows [entries] split into tabs by [parts]. [roots] holds each tab's root key, which iOS passes
+ * to `NativeNavigationConfiguration.tab`.
+ */
 @Composable
 internal expect fun <T : Any> PlatformStackTabDisplay(
-    tabs: List<TabLabel>,
+    roots: List<T>,
     entries: List<NavEntry<T>>,
     parts: TabParts,
     onTabSelected: (index: Int) -> Unit,
@@ -294,31 +256,6 @@ internal expect fun <T : Any> PlatformStackTabDisplay(
     tabBar: @Composable () -> Unit,
     modifier: Modifier,
 )
-
-/** A plain row of tab icons and titles, for platforms where the app passes no tab bar of its own. */
-@Composable
-private fun DefaultTabBar(tabs: List<TabLabel>, selectedTab: Int, onTabSelected: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth()) {
-        tabs.forEachIndexed { index, tab ->
-            val selected = index == selectedTab
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { this.selected = selected }
-                    .clickable(role = Role.Tab) { onTabSelected(index) }
-                    .padding(vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                tab.icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(24.dp)) }
-                BasicText(
-                    tab.title,
-                    style = TextStyle(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun <T : Any> rememberTabEntries(
@@ -338,9 +275,13 @@ private fun <T : Any> rememberTabEntries(
     return rememberDecoratedNavEntries(entries, entryDecorators)
 }
 
+/**
+ * Shows one back stack per tab. [roots] holds each tab's root key, or `null` for a tab whose back
+ * stack is empty, which iOS passes to `NativeNavigationConfiguration.tab`.
+ */
 @Composable
 internal expect fun <T : Any> PlatformTabDisplay(
-    tabs: List<TabLabel>,
+    roots: List<T?>,
     entries: List<List<NavEntry<T>>>,
     selectedTab: Int,
     onTabSelected: (index: Int) -> Unit,

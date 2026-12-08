@@ -1,75 +1,54 @@
 package dev.seungmin.nav3.uikit
 
+import androidx.compose.runtime.CompositionLocal
+import androidx.compose.runtime.compositionLocalOf
+import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavMetadataKey
 import androidx.navigation3.runtime.metadata
 
 /**
- * [androidx.navigation3.runtime.NavEntry.metadata] keys read by [NativeNavDisplay] on iOS.
- * Other platforms ignore them.
+ * [NavEntry.metadata] keys that [NativeNavDisplay] and [NativeTabDisplay] read on iOS with UIKit
+ * containers. Other platforms, and iOS with `NativeContainers.Compose`, ignore them, except
+ * [TabBarHidden], which [NativeTabDisplay] reads everywhere.
  *
  * ```
- * entry<Detail>(metadata = NativeNavigation.title("Detail") + NativeNavigation.sheet()) { ... }
+ * entry<Detail>(metadata = NativeNavigation.navigationBar() + NativeNavigation.tabBarHidden()) { ... }
  * ```
  */
 public object NativeNavigation {
 
-    /** Title shown in the native navigation bar. An entry with a title shows the bar. */
-    public object Title : NavMetadataKey<String> {
-        override fun toString(): String = "dev.seungmin.nav3.uikit.Title"
-    }
-
-    /** Whether the navigation bar uses the large title style for this entry. */
-    public object LargeTitle : NavMetadataKey<Boolean> {
-        override fun toString(): String = "dev.seungmin.nav3.uikit.LargeTitle"
+    /**
+     * Shows the native navigation bar while this entry is on top of a navigation stack. Entries
+     * without it keep the bar hidden, so a screen that draws its own top app bar looks as it does
+     * under `NavDisplay`. The app sets what the bar shows on iOS, through the entry's
+     * `UINavigationItem`.
+     */
+    public object NavigationBar : NavMetadataKey<Boolean> {
+        override fun toString(): String = "dev.seungmin.nav3.uikit.NavigationBar"
     }
 
     /**
-     * Hides the native navigation bar while this entry is on top, even when it has a title or calls
-     * [NativeNavigationBarItems].
+     * Hides the tab bar of [NativeTabDisplay] while this entry is in its tab's back stack above the
+     * tab's root, including while later entries are pushed on top of it. On iOS this is
+     * `hidesBottomBarWhenPushed`; on other platforms [NativeTabDisplay] leaves out `tabBar`.
+     * A full-screen flow over the tabs, such as a checkout, is pushed on the selected tab with this
+     * metadata on its first entry.
      */
-    public object NavigationBarHidden : NavMetadataKey<Boolean> {
-        override fun toString(): String = "dev.seungmin.nav3.uikit.NavigationBarHidden"
-    }
-
-    /** Hides the tab bar of [NativeTabDisplay] while this entry is pushed above its tab's root. */
     public object TabBarHidden : NavMetadataKey<Boolean> {
         override fun toString(): String = "dev.seungmin.nav3.uikit.TabBarHidden"
     }
 
-    /** How the entry is shown. Entries without this key are pushed. */
-    public object Presentation : NavMetadataKey<NativePresentation> {
-        override fun toString(): String = "dev.seungmin.nav3.uikit.Presentation"
-    }
-
-    public fun title(text: String, large: Boolean = false): Map<String, Any> = metadata {
-        put(Title, text)
-        put(LargeTitle, large)
-    }
-
-    public fun navigationBarHidden(): Map<String, Any> = metadata { put(NavigationBarHidden, true) }
+    public fun navigationBar(): Map<String, Any> = metadata { put(NavigationBar, true) }
 
     public fun tabBarHidden(): Map<String, Any> = metadata { put(TabBarHidden, true) }
-
-    public fun sheet(
-        detents: List<SheetDetent> = listOf(SheetDetent.Large),
-        grabberVisible: Boolean = true,
-    ): Map<String, Any> = metadata {
-        put(Presentation, NativePresentation.Sheet(detents, grabberVisible))
-    }
 }
 
-public sealed interface NativePresentation {
-    /** Pushed onto the navigation stack. */
-    public data object Push : NativePresentation
+/**
+ * Whether the native navigation bar is shown for the current entry. It is `true` on iOS inside a
+ * pushed entry with [NativeNavigation.NavigationBar] metadata. It is `false` in sheets, in
+ * overlays, in other entries, on iOS with `NativeContainers.Compose` and on other platforms, where
+ * a screen draws its own top app bar.
+ */
+public val LocalNativeNavigationBar: CompositionLocal<Boolean> get() = LocalNativeNavigationBarShown
 
-    /**
-     * Presented modally as a sheet. Sheet entries must come after all pushed entries in the back
-     * stack; a pushed entry that follows a sheet is presented as a sheet too.
-     */
-    public data class Sheet(
-        val detents: List<SheetDetent> = listOf(SheetDetent.Large),
-        val grabberVisible: Boolean = true,
-    ) : NativePresentation
-}
-
-public enum class SheetDetent { Medium, Large }
+internal val LocalNativeNavigationBarShown = compositionLocalOf { false }

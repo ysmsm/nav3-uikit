@@ -2,7 +2,7 @@
 
 Pushing a tag `v<version>` runs `.github/workflows/release.yml`. The workflow uploads that version to the Central Portal, which validates and publishes it without a manual step, waits until Maven Central has published it, and then creates a GitHub release with notes generated from the merged pull requests and commits since the previous tag. Pushing the tag therefore publishes the version.
 
-1. Set the version in the README's install snippet to the one being released and merge that change.
+1. Set the version in the install snippets of `README.md` and `README.ko.md` to the one being released and merge that change.
 2. Tag the merged commit and push the tag:
 
    ```sh

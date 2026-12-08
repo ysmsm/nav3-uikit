@@ -24,9 +24,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import dev.seungmin.nav3.uikit.LocalNativeNavigationBar
-import dev.seungmin.nav3.uikit.NativeBarButton
 import dev.seungmin.nav3.uikit.NativeNavigation
-import dev.seungmin.nav3.uikit.NativeNavigationBarItems
 import kotlinx.serialization.Serializable
 
 // Screens that exercise how the displays treat standard Navigation 3 apps: back that the app
@@ -46,7 +44,7 @@ import kotlinx.serialization.Serializable
 /** A screen without native bar metadata, like a screen that draws its own top bar. */
 @Serializable data object Plain : Route
 
-/** A screen that sets the native bar from its content. */
+/** A screen that asks for the native bar and sets its title and buttons from its content. */
 @Serializable data object Toolbar : Route
 
 /** Whether [Locked] refuses back; reset each time it is opened. */
@@ -55,7 +53,7 @@ object LockState {
 }
 
 fun EntryProviderScope<NavKey>.labEntries(backStack: MutableList<NavKey>, describe: () -> String) {
-    entry<Lab>(metadata = NativeNavigation.title("Lab")) {
+    entry<Lab>(metadata = screenBar("Lab")) {
         Screen(describe()) {
             Button("Open locked") {
                 LockState.locked = true
@@ -67,13 +65,13 @@ fun EntryProviderScope<NavKey>.labEntries(backStack: MutableList<NavKey>, descri
             Button("Open toolbar") { backStack += Toolbar }
         }
     }
-    entry<Locked>(metadata = NativeNavigation.title("Locked")) {
+    entry<Locked>(metadata = screenBar("Locked")) {
         Screen(describe()) {
             BasicText(if (LockState.locked) "Back is refused" else "Back is allowed")
             Button("Unlock") { LockState.locked = false }
         }
     }
-    entry<Editor>(metadata = NativeNavigation.title("Editor")) {
+    entry<Editor>(metadata = screenBar("Editor")) {
         var dirty by remember { mutableStateOf(false) }
         var confirming by remember { mutableStateOf(false) }
         NavigationBackHandler(
@@ -109,17 +107,14 @@ fun EntryProviderScope<NavKey>.labEntries(backStack: MutableList<NavKey>, descri
     entry<Plain> {
         Screen(describe()) {
             BasicText(
-                if (LocalNativeNavigationBar.current) "Native bar available" else "No native bar here",
+                if (LocalNativeNavigationBar.current) "Native bar shown" else "No native bar here",
             )
             Button("Back") { backStack.removeLastOrNull() }
         }
     }
-    entry<Toolbar> {
+    entry<Toolbar>(metadata = NativeNavigation.navigationBar()) {
         var count by remember { mutableIntStateOf(0) }
-        NativeNavigationBarItems(
-            title = "Toolbar $count",
-            trailing = listOf(NativeBarButton("Add", systemImage = "plus") { count++ }),
-        )
+        ToolbarItems(count, onAdd = { count++ })
         Screen(describe()) {
             BasicText("Count: $count")
         }

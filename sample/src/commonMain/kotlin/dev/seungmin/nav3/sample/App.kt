@@ -38,10 +38,12 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.DialogSceneStrategy
+import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.savedstate.serialization.SavedStateConfiguration
 import dev.seungmin.nav3.uikit.NativeNavDisplay
-import dev.seungmin.nav3.uikit.NativeNavigation
-import dev.seungmin.nav3.uikit.SheetDetent
+import dev.seungmin.nav3.uikit.NativeSheetSceneStrategy
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -124,6 +126,8 @@ private fun StackApp() {
     CompositionLocalProvider(LocalAccent provides Color(0xFF2E6BE6)) {
         val backStack = rememberNavBackStack(config, Home)
         val describe = { backStack.joinToString(" > ") }
+        // Outlives the screens, so a change scheduled from a screen still runs after it is popped.
+        val appScope = rememberCoroutineScope()
 
         // NAV3_LAYOUT=plain passes no modifier, as a call site copied from NavDisplay may.
         // NAV3_LAYOUT=bar puts the display above a Compose bar of the app's own.
@@ -148,10 +152,12 @@ private fun StackApp() {
                         rememberViewModelStoreNavEntryDecorator(),
                     )
                 },
-                sceneStrategies = listOf(DialogSceneStrategy()),
+                sceneStrategies = remember {
+                    listOf(NativeSheetSceneStrategy(), DialogSceneStrategy(), SinglePaneSceneStrategy())
+                },
                 entryProvider = entryProvider {
                     labEntries(backStack, describe)
-                    entry<Home>(metadata = NativeNavigation.title("Home", large = true)) {
+                    entry<Home>(metadata = screenBar("Home", large = true)) {
                         Screen(describe()) {
                             StateCounters()
                             Button("Open detail 1") { backStack += Detail(1) }
@@ -167,7 +173,7 @@ private fun StackApp() {
                             EventList()
                         }
                     }
-                    entry<Detail>(metadata = { NativeNavigation.title("Detail ${it.id}") }) { key ->
+                    entry<Detail>(metadata = { screenBar("Detail ${it.id}") }) { key ->
                         val vm = viewModel { DetailViewModel(key.id) }
                         Screen(describe()) {
                             Button("ViewModel taps: ${vm.taps}") { vm.taps++ }
@@ -180,18 +186,21 @@ private fun StackApp() {
                                 backStack.removeLastOrNull()
                                 backStack += Detail(100)
                             }
+                            // Add the entry again while its popped screen is still composed: after
+                            // the pop animation, and during it.
+                            Button("Pop and reopen") { appScope.popAndReopen(backStack, key, 600) }
+                            Button("Pop and reopen fast") { appScope.popAndReopen(backStack, key, 400) }
+                            BasicText("native=${nativeStackSizes() ?: "?"}")
                         }
                     }
-                    entry<Settings>(
-                        metadata = NativeNavigation.sheet(listOf(SheetDetent.Medium, SheetDetent.Large)),
-                    ) {
+                    entry<Settings>(metadata = sheet(medium = true)) {
                         Screen(describe()) {
                             BasicText("Settings sheet", style = TextStyle(fontSize = 22.sp))
                             Button("Open filter sheet") { backStack += Filter }
                             Button("Close sheet") { backStack.removeLastOrNull() }
                         }
                     }
-                    entry<Filter>(metadata = NativeNavigation.sheet()) {
+                    entry<Filter>(metadata = sheet()) {
                         Screen(describe()) {
                             BasicText("Filter sheet", style = TextStyle(fontSize = 22.sp))
                             Button("Close all sheets") {
@@ -201,7 +210,8 @@ private fun StackApp() {
                             }
                         }
                     }
-                    entry<Immersive>(metadata = NativeNavigation.navigationBarHidden()) {
+                    // Without navigationBar() metadata the native bar stays hidden.
+                    entry<Immersive> {
                         Screen(describe()) {
                             BasicText("No navigation bar here", style = TextStyle(fontSize = 22.sp))
                             Button("Back") { backStack.removeLastOrNull() }
@@ -226,6 +236,15 @@ private fun StackApp() {
             }
             else -> display(Modifier.fillMaxSize())
         }
+    }
+}
+
+/** Pops [key], then adds it again [delayMillis] later. */
+private fun CoroutineScope.popAndReopen(backStack: MutableList<NavKey>, key: NavKey, delayMillis: Long) {
+    launch {
+        backStack.removeLastOrNull()
+        delay(delayMillis)
+        backStack += key
     }
 }
 

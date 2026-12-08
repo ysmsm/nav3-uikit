@@ -1,17 +1,12 @@
 package dev.seungmin.nav3.uikit
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.navigation3.runtime.NavEntry
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.compose.rememberNavigationEventState
 
 @Composable
 internal actual fun <T : Any> PlatformTabDisplay(
-    tabs: List<TabLabel>,
+    roots: List<T?>,
     entries: List<List<NavEntry<T>>>,
     selectedTab: Int,
     onTabSelected: (index: Int) -> Unit,
@@ -20,24 +15,12 @@ internal actual fun <T : Any> PlatformTabDisplay(
     tabBar: @Composable () -> Unit,
     modifier: Modifier,
 ) {
-    Column(modifier) {
-        Box(Modifier.weight(1f)) {
-            PlatformNavDisplay(entries[selectedTab], Modifier, onBack = { onBack(selectedTab) }, options)
-        }
-        tabBar()
-    }
-
-    // At the root of another tab, back returns to the first tab instead of leaving the app.
-    NavigationBackHandler(
-        state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = selectedTab != 0 && entries[selectedTab].size <= 1,
-        onBackCompleted = { onTabSelected(0) },
-    )
+    ComposeTabDisplay(entries, selectedTab, onTabSelected, onBack, options, tabBar, modifier)
 }
 
 @Composable
 internal actual fun <T : Any> PlatformStackTabDisplay(
-    tabs: List<TabLabel>,
+    roots: List<T>,
     entries: List<NavEntry<T>>,
     parts: TabParts,
     onTabSelected: (index: Int) -> Unit,
@@ -46,12 +29,5 @@ internal actual fun <T : Any> PlatformStackTabDisplay(
     tabBar: @Composable () -> Unit,
     modifier: Modifier,
 ) {
-    // The whole back stack goes to NavDisplay, so back crosses from one tab to the one before it
-    // exactly as it did before the app switched to this display.
-    Column(modifier) {
-        Box(Modifier.weight(1f)) {
-            PlatformNavDisplay(entries, Modifier, onBack, options)
-        }
-        tabBar()
-    }
+    ComposeStackTabDisplay(entries, parts, onBack, options, tabBar, modifier)
 }

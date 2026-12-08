@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,12 +50,10 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
-import dev.seungmin.nav3.uikit.NativeBarButton
-import dev.seungmin.nav3.uikit.NativeNavigation
-import dev.seungmin.nav3.uikit.NativeNavigationBarItems
-import dev.seungmin.nav3.uikit.NativeTab
+import androidx.navigation3.scene.DialogSceneStrategy
+import androidx.navigation3.scene.SinglePaneSceneStrategy
+import dev.seungmin.nav3.uikit.NativeSheetSceneStrategy
 import dev.seungmin.nav3.uikit.NativeTabDisplay
-import dev.seungmin.nav3.uikit.SheetDetent
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 
@@ -145,34 +144,32 @@ fun ShowcaseApp() {
     }
 
     NativeTabDisplay(
-        tabs = listOf(
-            NativeTab(discover, "Discover", icon = "safari"),
-            NativeTab(saved, "Saved", icon = "heart"),
-            NativeTab(profile, "Profile", icon = "person.crop.circle"),
-        ),
+        backStacks = backStacks,
         selectedTab = selected,
         onTabSelected = { selected = it },
+        tabBar = { TabBar(backStacks.map { it.firstOrNull() }, selected) { selected = it } },
         onBack = { tab -> backStacks[tab].removeLastOrNull() },
         entryDecorators = listOf(
             rememberSaveableStateHolderNavEntryDecorator(),
             rememberViewModelStoreNavEntryDecorator(),
         ),
+        sceneStrategies = remember {
+            listOf(NativeSheetSceneStrategy(), DialogSceneStrategy(), SinglePaneSceneStrategy())
+        },
         entryProvider = entryProvider {
-            entry<ShowcaseDiscover>(metadata = NativeNavigation.title("Discover", large = true)) {
+            entry<ShowcaseDiscover>(metadata = screenBar("Discover", large = true)) {
                 DiscoverScreen(onOpen = { current += ShowcaseTrip(it) })
             }
-            entry<ShowcaseSaved>(metadata = NativeNavigation.title("Saved", large = true)) {
+            entry<ShowcaseSaved>(metadata = screenBar("Saved", large = true)) {
                 SavedScreen(onOpen = { current += ShowcaseTrip(it) })
             }
-            entry<ShowcaseProfile>(metadata = NativeNavigation.title("Profile", large = true)) {
+            entry<ShowcaseProfile>(metadata = screenBar("Profile", large = true)) {
                 ProfileScreen()
             }
-            entry<ShowcaseTrip>(metadata = { NativeNavigation.title(destinations[it.id].name) }) { key ->
+            entry<ShowcaseTrip>(metadata = { screenBar(destinations[it.id].name) }) { key ->
                 TripScreen(destinations[key.id], onPlan = { current += ShowcasePlan(key.id) })
             }
-            entry<ShowcasePlan>(
-                metadata = NativeNavigation.sheet(listOf(SheetDetent.Medium, SheetDetent.Large)),
-            ) { key ->
+            entry<ShowcasePlan>(metadata = sheet(medium = true)) { key ->
                 PlanSheet(destinations[key.id], onDone = { current.removeLastOrNull() })
             }
         },
@@ -278,12 +275,7 @@ private fun ProfileScreen() {
 @Composable
 private fun TripScreen(destination: Destination, onPlan: () -> Unit) {
     var liked by rememberSaveable { mutableIntStateOf(0) }
-    NativeNavigationBarItems(
-        trailing = listOf(
-            NativeBarButton("Save", systemImage = if (liked % 2 == 1) "heart.fill" else "heart") { liked++ },
-            NativeBarButton("Share", systemImage = "square.and.arrow.up") {},
-        ),
-    )
+    TripItems(saved = liked % 2 == 1, onSave = { liked++ })
     Page(background = Color.White) {
         Postcard(destination, height = 300.dp, modifier = Modifier.fillMaxWidth(), large = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
