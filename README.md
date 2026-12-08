@@ -303,6 +303,43 @@ fun MainViewController(): UIViewController = NativeNavigationViewController(
 
 What the library manages on each object, which the app must not change, is listed in [How it works](docs/how-it-works.md#what-the-library-manages).
 
+### Badges and a hidden tab bar
+
+`badge` puts a badge on a tab, such as an unread count. On iOS it is the tab's `badgeValue`, so UIKit draws the badge and only its text is up to the app.
+
+```kotlin
+NativeTab(messages, "Messages", icon = "message", badge = unread.takeIf { it > 0 }?.toString())
+```
+
+A screen hides the tab bar from its own state with `NativeTabBarHidden`. The tab bar comes back when the state changes or the screen is popped. A screen that always hides the tab bar uses `NativeNavigation.tabBarHidden()` metadata instead, which also hides it during the push.
+
+```kotlin
+@Composable
+fun DetailScreen() {
+    var expanded by remember { mutableStateOf(false) }
+    NativeTabBarHidden(hidden = expanded)
+    // ...
+}
+```
+
+### Tab bar colors
+
+`tabBarColors` sets the colors of the tab icons and titles and of the badges. A color left at `Color.Unspecified` keeps the system color. On iOS the colors go into the tab bar's item appearance, and the tab bar's background and material stay with the system. The Liquid Glass tab bar of iOS 27 draws unselected tabs in the system color, whatever `unselectedIcon` is.
+
+```kotlin
+NativeTabDisplay(
+    tabs = tabs,
+    selectedTab = selected,
+    onTabSelected = { selected = it },
+    tabBarColors = NativeTabBarColors(
+        selectedIcon = Brand.primary,
+        badge = Brand.accent,
+        badgeContent = Color.White,
+    ),
+    entryProvider = entryProvider { /* entries for every tab */ },
+)
+```
+
 ## On Android and desktop
 
 `NativeNavDisplay` passes every parameter to `NavDisplay`. `NativeTabDisplay` shows a `NavDisplay` above the app's `tabBar`, and leaves out `tabBar` while an entry above the selected tab's root has `tabBarHidden()`. `NativeSheetSceneStrategy` returns no scene, the navigation bar metadata has no effect, and `LocalNativeNavigationBar` is `false`, so screens draw their own top app bars. Back behaves as before: the single back stack overload follows the back stack exactly, and the per-tab overload returns to the first tab from the root of any other tab.
