@@ -210,4 +210,73 @@ final class TabNavigationUITests: SampleUITestCase {
         expectBackStack("Search: SearchHome")
         expectTabBadge("Search", "2")
     }
+
+    /// A tab's root screen hides the tab bar from its own state with `NativeTabBarHidden`.
+    func testTabBarHiddenFromStateAtRoot() {
+        selectTab("Profile")
+        expectBackStack("Profile: Profile")
+        tap("Expand")
+        expectTabBar(shown: false, "tab bar still shown while expanded")
+        snapshot("expanded")
+        tap("Collapse")
+        expectTabBar(shown: true, "tab bar not back after collapsing")
+    }
+
+    func testTabBarComesBackWhenHidingScreenIsPopped() {
+        selectTab("Profile")
+        tap("Open panel")
+        expectBackStack("Profile: Profile > Panel")
+        tap("Expand")
+        expectTabBar(shown: false, "tab bar still shown while expanded")
+        tapBack()
+        expectBackStack("Profile: Profile")
+        expectTabBar(shown: true, "tab bar not back after the pop")
+    }
+
+    /// A screen with `tabBarHidden()` metadata pushed over a screen that hides the tab bar from its
+    /// state, then popped, leaves the tab bar hidden for that screen.
+    func testTabBarHiddenFromStateUnderMetadataScreen() {
+        selectTab("Profile")
+        tap("Open panel")
+        tap("Expand")
+        expectTabBar(shown: false, "tab bar still shown while expanded")
+        tap("Open focus")
+        expectVisible("Tab bar hidden here")
+        expectTabBar(shown: false, "tab bar shown on the focus screen")
+        tapBack()
+        expectBackStack("Profile: Profile > Panel")
+        expectTabBar(shown: false, "tab bar shown over the expanded screen")
+        tap("Collapse")
+        expectTabBar(shown: true, "tab bar not back after collapsing")
+    }
+
+    /// Only the selected tab's screen decides: an expanded screen in a hidden tab leaves the tab
+    /// bar to the tab on screen.
+    func testTabBarHiddenFromStateFollowsSelectedTab() {
+        selectTab("Profile")
+        tap("Expand")
+        expectTabBar(shown: false, "tab bar still shown while expanded")
+        tap("Go to Home tab")
+        expectBackStack("Home: Home")
+        expectTabBar(shown: true, "Home tab has no tab bar")
+        tap("Go to Profile tab")
+        expectBackStack("Profile: Profile")
+        expectTabBar(shown: false, "tab bar shown while the Profile tab is expanded")
+    }
+}
+
+private extension SampleUITestCase {
+    /// Waits for UIKit's transitions, then for the tab bar to be usable or not, judged by the
+    /// Search tab button.
+    func expectTabBar(shown: Bool, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
+        settle()
+        let search = tabButton("Search")
+        let deadline = Date().addingTimeInterval(3)
+        repeat {
+            if (search.exists && search.isHittable) == shown { return }
+            usleep(200_000)
+        } while Date() < deadline
+        snapshot("failure")
+        XCTFail(message, file: file, line: line)
+    }
 }

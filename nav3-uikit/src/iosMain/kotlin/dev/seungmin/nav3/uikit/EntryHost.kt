@@ -49,7 +49,7 @@ internal class ParentLocals(initial: CompositionLocalContext) {
 internal class HostEnvironment(
     val parentLocals: ParentLocals,
     val configure: ComposeUIViewControllerConfiguration.() -> Unit,
-    /** An entry's back handlers changed. */
+    /** An entry's back handlers or [NativeTabBarHidden] calls changed. */
     val onEntryChromeChanged: () -> Unit,
     /** An entry's content left composition. */
     val onContentLeft: () -> Unit,
@@ -128,6 +128,17 @@ internal class EntryHost<T : Any>(
     val interceptsBack: Boolean
         get() = content.backInput.hasEnabledHandlers
 
+    /** Whether the entry's content hides the tab bar with [NativeTabBarHidden]. */
+    val requestsTabBarHidden: Boolean
+        get() = content.tabBarRequests.hidden
+
+    /**
+     * Whether UIKit hides the tab bar while this entry is in its navigation stack, from
+     * [NativeNavigation.TabBarHidden] metadata. Never on a root.
+     */
+    val hidesTabBarWhenPushed: Boolean
+        get() = viewController.hidesBottomBarWhenPushed
+
     fun dispatchBack() {
         content.backInput.back()
     }
@@ -186,6 +197,7 @@ internal class EntryHost<T : Any>(
         if (environment !== this.environment) {
             this.environment = environment
             content.backInput.onChanged = environment.onEntryChromeChanged
+            content.tabBarRequests.onChanged = environment.onEntryChromeChanged
             // Made again by the new coordinator; this one calls the old coordinator.
             backAction = null
         }
@@ -208,6 +220,9 @@ private class EntryContent<T : Any>(
     var active by mutableStateOf(true)
     var pushed by mutableStateOf(true)
     val backInput = EntryBackInput().apply { onChanged = environment.onEntryChromeChanged }
+
+    /** The entry's [NativeTabBarHidden] calls. They outlive [retire], as the content does. */
+    val tabBarRequests = TabBarHiddenRequests(environment.onEntryChromeChanged)
 
     /** Whether [entry]'s content is in composition; set from the composition itself. */
     var composed = false
@@ -273,6 +288,7 @@ private fun <T : Any> hostedController(
                     LocalEntryNavigationItem provides
                         if (navigationBarShown) content.navigationItem?.value else null,
                     LocalEntrySheetPresentation provides content.sheetPresentation?.value,
+                    LocalTabBarHiddenRequests provides content.tabBarRequests,
                 ) {
                     val dispatcherOwner = LocalNavigationEventDispatcherOwner.current
                     DisposableEffect(dispatcherOwner) {

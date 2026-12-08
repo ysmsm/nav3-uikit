@@ -44,6 +44,11 @@ internal class UIKitNavigationCoordinator<T : Any>(
     private val onNativeChange: () -> Unit,
     /** Shared by the navigators of a tab display; a standalone display has its own. */
     retiredHosts: RetiredHosts<T>? = null,
+    /**
+     * Called after the top pushed entry or its [NativeTabBarHidden] calls may have changed. Must
+     * not hold a tab coordinator strongly, because hosted content reaches it.
+     */
+    private val onTopChromeChanged: () -> Unit = {},
 ) {
     private val retired = retiredHosts ?: RetiredHosts()
     private val ownsRetired = retiredHosts == null
@@ -103,6 +108,17 @@ internal class UIKitNavigationCoordinator<T : Any>(
     private var waitingForWindow = false
     private var hasApplied = false
     private var disposed = false
+
+    /** Whether the top pushed entry hides the tab bar with [NativeTabBarHidden]. */
+    val topRequestsTabBarHidden: Boolean
+        get() = stack.lastOrNull()?.requestsTabBarHidden == true
+
+    /**
+     * Whether UIKit hides the tab bar for the stack, because an entry above the root has
+     * [NativeNavigation.TabBarHidden] metadata (`hidesBottomBarWhenPushed`).
+     */
+    val hidesTabBarByMetadata: Boolean
+        get() = stack.any { it.hidesTabBarWhenPushed }
 
     // The full-width content swipe exists from iOS 26.
     @OptIn(ExperimentalForeignApi::class)
@@ -417,6 +433,7 @@ internal class UIKitNavigationCoordinator<T : Any>(
                 navigationController.setNavigationBarHidden(hidden, animated = hasApplied)
             }
         }
+        onTopChromeChanged()
     }
 
     fun onBackButton(host: EntryHost<T>) {

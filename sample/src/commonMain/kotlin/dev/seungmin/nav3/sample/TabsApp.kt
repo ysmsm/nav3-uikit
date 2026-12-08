@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -28,6 +29,7 @@ import androidx.navigation3.scene.DialogSceneStrategy
 import androidx.navigation3.scene.SinglePaneSceneStrategy
 import dev.seungmin.nav3.uikit.NativeNavigation
 import dev.seungmin.nav3.uikit.NativeSheetSceneStrategy
+import dev.seungmin.nav3.uikit.NativeTabBarHidden
 import dev.seungmin.nav3.uikit.NativeTabDisplay
 import kotlinx.serialization.Serializable
 
@@ -43,6 +45,9 @@ expect fun verticalBarEdge(): String?
 
 /** A tab root with `tabBarHidden()`, which has no effect on a root: the tab bar stays shown. */
 @Serializable data object FocusRoot : Route
+
+/** A pushed screen that hides the tab bar from its state, with `NativeTabBarHidden`. */
+@Serializable data object Panel : Route
 
 /** [onSignOut], when set, adds a Sign out button to the Home tab. */
 @Composable
@@ -114,6 +119,8 @@ fun TabsApp(onSignOut: (() -> Unit)? = null) {
                         Button("Go to Home tab") { selected = 0 }
                         Button("Open immersive") { current += Immersive }
                         Button("Search badge: $searchBadge") { searchBadge++ }
+                        Button("Open panel") { current += Panel }
+                        ExpandControls()
                     }
                 }
                 entry<Detail>(metadata = { screenBar("Detail ${it.id}") }) { key ->
@@ -159,6 +166,12 @@ fun TabsApp(onSignOut: (() -> Unit)? = null) {
                         Button("Next step") { current += Detail(1) }
                     }
                 }
+                entry<Panel>(metadata = screenBar("Panel")) {
+                    TabScreen(names[selected], describe(current)) {
+                        ExpandControls()
+                        Button("Open focus") { current += Focus }
+                    }
+                }
                 entry<Immersive> {
                     TabScreen(names[selected], describe(current)) {
                         BasicText("No navigation bar here", style = TextStyle(fontSize = 22.sp))
@@ -168,6 +181,14 @@ fun TabsApp(onSignOut: (() -> Unit)? = null) {
             },
         )
     }
+}
+
+/** A toggle that hides the tab bar while it is expanded. */
+@Composable
+private fun ExpandControls() {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    NativeTabBarHidden(hidden = expanded)
+    Button(if (expanded) "Collapse" else "Expand") { expanded = !expanded }
 }
 
 /** [Screen] plus the insets and vertical bar edge the screen sees, for checking iPhone Duo. */

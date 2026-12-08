@@ -110,6 +110,18 @@ final class ComposeContainersUITests: SampleUITestCase {
         expectVisible("Search")
     }
 
+    /// `NativeTabBarHidden` leaves out the Compose tab bar while the screen asks for it.
+    func testNativeTabBarHiddenHidesComposeTabBar() {
+        tap("Profile")
+        expectBackStack("Profile: Profile")
+        tap("Expand")
+        settle()
+        XCTAssertFalse(element("Search").exists, "Compose tab bar shown while expanded")
+        snapshot("compose-expanded")
+        tap("Collapse")
+        expectVisible("Search")
+    }
+
     /// The sample's tab bar draws the badge itself when the display draws `tabBar`.
     func testBadgeInComposeTabBar() {
         tap("Profile")

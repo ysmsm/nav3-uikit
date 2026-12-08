@@ -46,8 +46,12 @@ import androidx.navigationevent.NavigationEvent
  * ViewModels survive tab switches. Entries of different tabs never share decorator state, even
  * when the same key is on two back stacks.
  *
+ * A screen hides the tab bar from its metadata with [NativeNavigation.tabBarHidden], and from its
+ * own state with [NativeTabBarHidden].
+ *
  * On other platforms the `NavDisplay` receives the scene and transition parameters, and [tabBar]
- * is left out while an entry above the selected tab's root has [NativeNavigation.TabBarHidden].
+ * is left out while an entry above the selected tab's root has [NativeNavigation.TabBarHidden] or
+ * a screen calls [NativeTabBarHidden].
  * System back at the root of any tab but the first selects the first tab, as in Navigation 3's
  * multiple back stack recipe. iOS ignores the transition parameters.
  *
@@ -141,7 +145,7 @@ public fun <T : Any> NativeTabDisplay(
  * `NavDisplay` with [tabBar] below it, so system
  * back follows [backStack] exactly as it did under `NavDisplay`, including from one tab's root to
  * the tab before it. [tabBar] is left out while an entry of the selected tab's part above its root
- * has [NativeNavigation.TabBarHidden].
+ * has [NativeNavigation.TabBarHidden] or a screen calls [NativeTabBarHidden].
  *
  * The entries are decorated once, in [backStack] order, as `NavDisplay` decorates them. An entry
  * leaves composition and loses its decorator state when it leaves [backStack], so keep a tab's

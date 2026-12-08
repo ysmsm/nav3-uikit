@@ -32,7 +32,7 @@ public object NativeNavigation {
      * tab's root, including while later entries are pushed on top of it. On iOS this is
      * `hidesBottomBarWhenPushed`; on other platforms [NativeTabDisplay] leaves out `tabBar`.
      * A full-screen flow over the tabs, such as a checkout, is pushed on the selected tab with this
-     * metadata on its first entry.
+     * metadata on its first entry. A screen whose state decides calls [NativeTabBarHidden] instead.
      */
     public object TabBarHidden : NavMetadataKey<Boolean> {
         override fun toString(): String = "dev.seungmin.nav3.uikit.TabBarHidden"

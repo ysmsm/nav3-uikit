@@ -13,7 +13,10 @@ import platform.UIKit.UITab
 import platform.UIKit.UITabBarController
 import platform.UIKit.UITabBarControllerDelegateProtocol
 import platform.UIKit.UIViewController
+import platform.UIKit.transitionCoordinator
 import platform.darwin.NSObject
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 /**
  * Keeps a [UITabBarController] in sync with the tabs of [NativeTabDisplay]. Each tab is a
@@ -33,6 +36,9 @@ import platform.darwin.NSObject
  * that is in the new one moves over with its host (see [RetiredHosts]).
  *
  * [tabs] holds the current [UITab]s as Compose state, for [LocalNativeTabs].
+ *
+ * The tab bar follows the selected tab's top pushed entry: UIKit hides it for
+ * [NativeNavigation.TabBarHidden] metadata, and this coordinator for [NativeTabBarHidden] calls.
  */
 internal class UIKitTabCoordinator<T : Any>(
     parentLocals: CompositionLocalContext,
@@ -61,6 +67,13 @@ internal class UIKitTabCoordinator<T : Any>(
 
     /** The root key each tab's [UITab] was made for. */
     private val tabRoots = mutableListOf<Any?>()
+    private var selectedTab = 0
+
+    /** Whether this coordinator hid the tab bar for [NativeTabBarHidden]. */
+    private var hiddenByContent = false
+
+    /** A tab bar update waits for a navigation transition to finish. */
+    private var tabBarUpdateWaiting = false
     private var disposed = false
 
     // UIKit holds the delegate weakly, so the coordinator keeps it alive.
@@ -86,6 +99,7 @@ internal class UIKitTabCoordinator<T : Any>(
     ) {
         if (disposed) return
         this.parentLocals.value = parentLocals
+        this.selectedTab = selectedTab
         if (roots.size != navigators.size) resize(roots, configuration)
 
         val replaced = mutableListOf<UIKitNavigationCoordinator<T>>()
@@ -120,6 +134,39 @@ internal class UIKitTabCoordinator<T : Any>(
 
         val wanted = uiTabs[selectedTab]
         if (tabBarController.selectedTab != wanted) tabBarController.selectedTab = wanted
+        updateTabBarHidden()
+    }
+
+    /**
+     * Shows or hides the tab bar for the [NativeTabBarHidden] calls of the selected tab's top
+     * pushed entry. While [NativeNavigation.TabBarHidden] metadata in that tab's stack hides the
+     * tab bar, UIKit hides it with the push transition, and this leaves the tab bar alone so that
+     * the two do not fight.
+     */
+    private fun updateTabBarHidden() {
+        if (disposed || tabBarUpdateWaiting) return
+        val navigator = navigators.getOrNull(selectedTab) ?: return
+        // On iOS 27 a tab bar change made while a navigation transition is still running, which
+        // includes the delegate's didShow callback, never reaches the screen, although UIKit then
+        // reports the new state. It is made once the transition has finished instead.
+        val transition = navigator.navigationController.transitionCoordinator
+        if (transition != null) {
+            tabBarUpdateWaiting = true
+            val retry = weakly(this) {
+                it.tabBarUpdateWaiting = false
+                it.updateTabBarHidden()
+            }
+            val queued = transition.animateAlongsideTransition(null) { _ ->
+                dispatch_async(dispatch_get_main_queue(), retry)
+            }
+            if (!queued) dispatch_async(dispatch_get_main_queue(), retry)
+            return
+        }
+        if (navigator.hidesTabBarByMetadata) return
+        val hidden = navigator.topRequestsTabBarHidden
+        if (hidden == hiddenByContent) return
+        hiddenByContent = hidden
+        tabBarController.setTabBarHidden(hidden, animated = tabBarController.view.window != null)
     }
 
     fun dispose() {
@@ -174,6 +221,7 @@ internal class UIKitTabCoordinator<T : Any>(
             onBack = { onBack(index) },
             onNativeChange = onNativeChange,
             retiredHosts = retiredHosts,
+            onTopChromeChanged = weakly(this) { it.updateTabBarHidden() },
         )
     }
 }

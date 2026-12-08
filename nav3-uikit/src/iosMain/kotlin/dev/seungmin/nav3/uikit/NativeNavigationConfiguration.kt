@@ -36,7 +36,7 @@ public class NativeNavigationConfiguration(
     public val navigationController: (UINavigationController) -> Unit = {},
     /**
      * Configures each `UITabBarController` of [NativeTabDisplay]. The library manages `delegate`,
-     * `tabs` and `selectedTab`.
+     * `tabs`, `selectedTab` and whether the tab bar is hidden, for [NativeTabBarHidden].
      */
     public val tabBarController: (UITabBarController) -> Unit = {},
     /**
