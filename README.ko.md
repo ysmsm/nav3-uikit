@@ -219,6 +219,17 @@ fun appTab(context: NativeTabContext): UITab {
 
 엔트리에 `NativeNavigation.tabBarHidden()`을 지정하면 그 엔트리가 탭의 루트 위에 있는 동안 탭 바가 숨겨집니다. 많은 앱이 상세 화면에서 탭 바를 숨기는 것과 같은 동작입니다. 이 메타데이터는 모든 플랫폼에서 동작합니다. iOS에서는 `hidesBottomBarWhenPushed`를 쓰고, Android와 데스크톱에서는 `tabBar`를 빼고 보여 줍니다.
 
+화면의 상태에 따라 탭 바를 숨길 때는 `NativeTabBarHidden`을 호출합니다. 상태가 바뀌거나 화면이 팝되면 탭 바가 다시 나타납니다. iOS에서는 호출한 화면이 선택된 탭의 맨 위에 푸시된 화면인 동안 적용되며, 탭의 루트에서도 마찬가지입니다. Android와 데스크톱에서는 보이는 화면 중 하나라도 이 함수를 호출하는 동안 `tabBar`를 빼고 보여 줍니다.
+
+```kotlin
+@Composable
+fun DetailScreen() {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    NativeTabBarHidden(hidden = expanded)
+    // ...
+}
+```
+
 ### 탭 배지, 제목, 이미지
 
 `NativeNavigationConfiguration.tab`은 탭을 만들 때만 실행되므로, 앱이 실행되는 동안 바뀌는 배지, 제목, 이미지는 `tabBar`에서 설정합니다. UIKit 컨테이너를 쓰는 iOS에서는 `tabBar`를 공간도 차지하지 않고 화면에도 보이지 않게 컴포즈하고, 디스플레이의 `UITab`들을 탭 인덱스 순서대로 `LocalNativeTabs`로 제공합니다. 어느 탭이 보이든 컴포즈되므로 사용자가 한 번도 열지 않은 탭도 바꿀 수 있습니다. 루트 키가 바뀐 탭은 새 `UITab`으로 교체되므로 이펙트의 키로 탭을 씁니다.
@@ -303,9 +314,11 @@ fun MainViewController(): UIViewController = NativeNavigationViewController(
 
 라이브러리가 각 객체에서 관리하므로 앱이 바꾸면 안 되는 속성은 [동작 원리](docs/how-it-works.ko.md#라이브러리-관리-범위)에 정리되어 있습니다.
 
+예를 들어 탭 바의 색은 `UITabBarController`에서 정합니다. `tabBarController`에서 `tabBar.tintColor`나 `UITabBarAppearance`를 설정합니다. 탭 배지는 `UITab`의 `badgeValue`이며, [탭 배지, 제목, 이미지](#탭-배지-제목-이미지)에서처럼 설정합니다.
+
 ## Android와 데스크톱에서
 
-`NativeNavDisplay`는 모든 매개변수를 `NavDisplay`에 그대로 넘깁니다. `NativeTabDisplay`는 앱의 `tabBar` 위에 `NavDisplay`를 보여 주고, 선택된 탭의 루트 위에 `tabBarHidden()`이 지정된 엔트리가 있는 동안에는 `tabBar`를 빼고 보여 줍니다. `NativeSheetSceneStrategy`는 씬을 반환하지 않고, 내비게이션 바 메타데이터는 효과가 없으며, `LocalNativeNavigationBar`는 `false`입니다. 따라서 화면이 상단 앱 바를 직접 그립니다. 뒤로 가기 동작은 기존과 같습니다. 백 스택 하나를 쓰는 오버로드는 백 스택을 그대로 따르고, 탭마다 백 스택을 두는 오버로드는 다른 탭의 루트에서 뒤로 가면 첫 번째 탭으로 돌아갑니다.
+`NativeNavDisplay`는 모든 매개변수를 `NavDisplay`에 그대로 넘깁니다. `NativeTabDisplay`는 앱의 `tabBar` 위에 `NavDisplay`를 보여 주고, 선택된 탭의 루트 위에 `tabBarHidden()`이 지정된 엔트리가 있거나 화면이 `NativeTabBarHidden`을 호출하는 동안에는 `tabBar`를 빼고 보여 줍니다. `NativeSheetSceneStrategy`는 씬을 반환하지 않고, 내비게이션 바 메타데이터는 효과가 없으며, `LocalNativeNavigationBar`는 `false`입니다. 따라서 화면이 상단 앱 바를 직접 그립니다. 뒤로 가기 동작은 기존과 같습니다. 백 스택 하나를 쓰는 오버로드는 백 스택을 그대로 따르고, 탭마다 백 스택을 두는 오버로드는 다른 탭의 루트에서 뒤로 가면 첫 번째 탭으로 돌아갑니다.
 
 ## iOS의 Compose 컨테이너
 

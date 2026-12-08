@@ -23,7 +23,7 @@
 | UIKit 객체 | 앱의 설정 API | 라이브러리 관리 속성 |
 |---|---|---|
 | 각 `NativeNavDisplay`와 각 탭의 `UINavigationController` | `NativeNavigationConfiguration.navigationController` | `delegate`, `viewControllers`, `navigationBarHidden`, 팝 제스처 인식기의 활성화 여부. `navigationBar.prefersLargeTitles`는 앱이 켜지 않는 한 꺼진 상태 |
-| 각 `NativeTabDisplay`의 `UITabBarController` | `NativeNavigationConfiguration.tabBarController` | `delegate`, `tabs`, `selectedTab` |
+| 각 `NativeTabDisplay`의 `UITabBarController` | `NativeNavigationConfiguration.tabBarController` | `delegate`, `tabs`, `selectedTab`, 탭 바의 숨김 여부(`setTabBarHidden(_:animated:)`) |
 | 각 탭의 `UITab` | 탭을 직접 만드는 `NativeNavigationConfiguration.tab`, 이후 `tabBar` 안의 `LocalNativeTabs` | 없음. 단, 탭은 `NativeTabContext`의 식별자와 뷰 컨트롤러를 써야 함 |
 | 엔트리의 `UINavigationItem` | `NativeNavigation.navigationItem { }`, 이후 `LocalNativeNavigationItem` | `backAction`. 엔트리의 컨트롤러에는 `tabBarHidden()`에 따라 `hidesBottomBarWhenPushed`도 설정 |
 | 시트의 `UISheetPresentationController` | `NativeSheetSceneStrategy.sheet { }`, 이후 `LocalNativeSheetPresentation` | 프레젠테이션 컨트롤러의 `delegate`, 컨트롤러의 `modalPresentationStyle` |
@@ -85,6 +85,8 @@ actual fun EditButton(onEdit: () -> Unit) {
 - 탭이 숨겨진 동안에도 그 탭의 백 스택은 바뀔 수 있습니다. 다른 탭에서 화면을 열 때가 그런 경우입니다. 탭은 선택될 때 바뀐 스택을 보여 줍니다. 같은 프레임에서 다른 탭을 선택하면서 모든 탭의 루트를 새로 바꿀 수도 있습니다. 어떤 흐름이 끝난 뒤 앱이 메인 탭을 다시 구성하는 경우가 여기에 해당합니다.
 - 라이브러리는 각 탭의 `UINavigationController`를 만든 뒤 `NativeNavigationConfiguration.tab`을 `NativeTabContext`와 함께 호출합니다. `NativeTabContext`에는 탭의 인덱스, 루트 키, 식별자, `viewController`로 넘기는 내비게이션 컨트롤러가 들어 있습니다. 루트 키는 `tabRoots[index]`이거나 `backStacks[index]`의 첫 키이며, 백 스택이 비어 있으면 `null`입니다. 반환하는 `UITab`은 이 식별자를 가져야 하고, 뷰 컨트롤러 프로바이더는 이 컨트롤러를 반환해야 합니다. 식별자가 다른 탭을 반환하면 두 식별자를 모두 적은 오류와 함께 앱이 중단됩니다. `UISearchTab`도 쓸 수 있습니다. 탭의 루트 키가 바뀌면 그 탭에는 새 `UINavigationController`가 만들어집니다. 라이브러리는 새 컨트롤러를 `NativeNavigationConfiguration.navigationController`로 구성한 뒤 함수를 다시 호출해 탭을 교체합니다. 새 스택은 푸시나 팝 전환 없이 나타나고, 이전 스택에 열려 있던 시트는 닫힙니다. 기본 탭의 제목은 루트 키의 `toString()`이고 이미지는 없습니다.
 - `NativeNavigation.tabBarHidden()` 메타데이터를 지정한 엔트리가 탭의 백 스택에서 루트 위에 있는 동안에는, 그 위에 다른 엔트리가 더 푸시되어도 탭 바가 숨겨집니다. UIKit의 `hidesBottomBarWhenPushed`를 쓰므로, 지정한 컨트롤러가 팝될 때까지 바가 숨겨진 상태로 유지됩니다. 탭의 루트에 지정하면 효과가 없습니다. 다른 플랫폼에서는 `NativeTabDisplay`가 같은 규칙으로 `tabBar`를 빼고 보여 줍니다.
+- `NativeTabBarHidden(hidden)`은 화면의 상태에 따라 탭 바를 숨깁니다. 호출한 엔트리가 선택된 탭의 맨 위에 푸시된 엔트리인 동안 라이브러리가 `UITabBarController.setTabBarHidden(_:animated:)`을 호출합니다. 그 엔트리가 탭의 루트여도 마찬가지입니다. 맨 위가 아닌 화면, 시트, 오버레이, 다른 탭에서 한 호출은 효과가 없고, 엔트리가 팝되면 탭 바가 다시 나타납니다. 선택된 탭의 스택에 있는 `tabBarHidden()` 메타데이터가 탭 바를 숨기는 동안에는 UIKit의 푸시와 팝이 탭 바를 처리하므로 호출이 아무것도 바꾸지 않습니다. 푸시나 팝 도중에 생긴 변경은 전환이 끝난 뒤에 적용합니다. iOS 27은 전환 도중에 바꾼 탭 바를 화면에 반영하지 않기 때문입니다. 다른 플랫폼과 Compose 컨테이너에서는 `NativeTabDisplay`가 보여 주는 화면 중 하나라도 이 함수를 호출하는 동안 `tabBar`를 빼고 보여 줍니다. `NativeTabDisplay` 밖에서는 아무 효과가 없습니다.
+- 엔트리 호스트마다 호출 기록을 따로 둡니다. 이전 컨트롤러가 아직 사라지는 중에 같은 화면이 다시 추가되면 그 컨트롤러의 호스트를 다시 쓰며, 탭의 새 내비게이션 컨트롤러에서 쓰일 수도 있습니다. 이때 호스트는 지금 자신을 보여 주는 내비게이터에 호출을 알리므로, 탭 바는 전과 같이 콘텐츠의 요청을 따릅니다. 콘텐츠가 이 기록에 닿으므로 기록은 [메모리 규칙](../CONTRIBUTING.md#memory-rule-for-ios-code)에 따라 내비게이터를 약한 참조로만 가집니다.
 
 ### 실행 중 탭 속성
 
@@ -110,7 +112,7 @@ Navigation 3에는 화면 계층 구조가 없습니다. 화면 사이의 연결
 `NativeNavigationConfiguration(containers = NativeContainers.Compose)`를 쓰면 iOS에서도 Android, 데스크톱과 똑같이 디스플레이를 보여 줍니다.
 
 - `NativeNavDisplay`는 모든 매개변수를 받는 `NavDisplay`이므로 전환 관련 매개변수와 공유 요소 전환이 적용됩니다.
-- `NativeTabDisplay`는 선택된 백 스택을 `NavDisplay`로 보여 주고 그 아래에 앱의 `tabBar`를 그립니다. `tabBarHidden()` 규칙에 따라 `tabBar`를 빼고 보여 주며, `backStacks` 오버로드에서는 다른 탭의 루트에서 뒤로 가면 첫 번째 탭을 선택합니다. 백 스택 하나를 쓰는 오버로드는 백 스택 전체를 보여 주므로, 뒤로 가면 한 탭에서 그 앞의 탭으로 넘어갑니다.
+- `NativeTabDisplay`는 선택된 백 스택을 `NavDisplay`로 보여 주고 그 아래에 앱의 `tabBar`를 그립니다. `tabBarHidden()` 규칙에 따라, 그리고 화면이 `NativeTabBarHidden`을 호출하는 동안 `tabBar`를 빼고 보여 주며, `backStacks` 오버로드에서는 다른 탭의 루트에서 뒤로 가면 첫 번째 탭을 선택합니다. 백 스택 하나를 쓰는 오버로드는 백 스택 전체를 보여 주므로, 뒤로 가면 한 탭에서 그 앞의 탭으로 넘어갑니다.
 - 디스플레이는 `sceneStrategies`에서 `NativeSheetSceneStrategy`를 모두 뺀 뒤 넘깁니다. 그래서 시트 메타데이터가 있는 엔트리는 다음 전략, 보통 `SinglePaneSceneStrategy`가 화면으로 보여 줍니다. 시트가 필요한 앱은 Compose 시트 전략을 직접 추가합니다.
 - `LocalNativeNavigationBar`는 `false`이고 `LocalNativeNavigationItem`, `LocalNativeSheetPresentation`, `LocalNativeTabs`는 `null`입니다. UIKit 컨테이너를 쓰는 디스플레이의 화면 안에서도 마찬가지입니다. `navigationBar()`, `navigationItem { }`, `sheet { }` 메타데이터는 효과가 없고 `navigationController`, `tabBarController`, `tab`은 호출되지 않습니다. 화면은 Android에서처럼 상단 앱 바를 직접 그립니다.
 - 화면 가장자리에서 스와이프해 뒤로 가기와 백 핸들러는 iOS의 다른 `NavDisplay`와 같이 Compose Multiplatform이 처리합니다.

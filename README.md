@@ -219,6 +219,17 @@ fun appTab(context: NativeTabContext): UITab {
 
 `NativeNavigation.tabBarHidden()` on an entry hides the tab bar while that entry is above its tab's root, as detail screens in many apps do. It works on every platform: iOS uses `hidesBottomBarWhenPushed`, and Android and desktop leave out `tabBar`.
 
+A screen whose state decides calls `NativeTabBarHidden` instead. The tab bar comes back when the state changes or the screen is popped. On iOS the call applies while its screen is the top pushed screen of the selected tab, at a tab's root too; on Android and desktop `tabBar` is left out while any shown screen makes the call.
+
+```kotlin
+@Composable
+fun DetailScreen() {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    NativeTabBarHidden(hidden = expanded)
+    // ...
+}
+```
+
 ### Tab badges, titles, and images
 
 `NativeNavigationConfiguration.tab` runs only when a tab is made, so a badge, title, or image that changes while the app runs is set from `tabBar`. With UIKit containers, iOS composes `tabBar` without giving it space or showing it, and provides the display's `UITab`s, by tab index, as `LocalNativeTabs`. It is composed whichever tab is shown, so it reaches tabs the user has never opened. A tab whose root key changes is replaced by a new `UITab`, so key effects on the tab:
@@ -303,46 +314,11 @@ fun MainViewController(): UIViewController = NativeNavigationViewController(
 
 What the library manages on each object, which the app must not change, is listed in [How it works](docs/how-it-works.md#what-the-library-manages).
 
-### Badges and a hidden tab bar
-
-`badge` puts a badge on a tab, such as an unread count. On iOS it is the tab's `badgeValue`, so UIKit draws the badge and only its text is up to the app.
-
-```kotlin
-NativeTab(messages, "Messages", icon = "message", badge = unread.takeIf { it > 0 }?.toString())
-```
-
-A screen hides the tab bar from its own state with `NativeTabBarHidden`. The tab bar comes back when the state changes or the screen is popped. A screen that always hides the tab bar uses `NativeNavigation.tabBarHidden()` metadata instead, which also hides it during the push.
-
-```kotlin
-@Composable
-fun DetailScreen() {
-    var expanded by remember { mutableStateOf(false) }
-    NativeTabBarHidden(hidden = expanded)
-    // ...
-}
-```
-
-### Tab bar colors
-
-`tabBarColors` sets the colors of the tab icons and titles and of the badges. A color left at `Color.Unspecified` keeps the system color. On iOS the colors go into the tab bar's item appearance, and the tab bar's background and material stay with the system. The Liquid Glass tab bar of iOS 27 draws unselected tabs in the system color, whatever `unselectedIcon` is.
-
-```kotlin
-NativeTabDisplay(
-    tabs = tabs,
-    selectedTab = selected,
-    onTabSelected = { selected = it },
-    tabBarColors = NativeTabBarColors(
-        selectedIcon = Brand.primary,
-        badge = Brand.accent,
-        badgeContent = Color.White,
-    ),
-    entryProvider = entryProvider { /* entries for every tab */ },
-)
-```
+Tab bar colors, for example, are the `UITabBarController`'s: set `tabBar.tintColor` or a `UITabBarAppearance` in `tabBarController`. Tab badges are the `UITab`'s `badgeValue`, set as in [Tab badges, titles, and images](#tab-badges-titles-and-images).
 
 ## On Android and desktop
 
-`NativeNavDisplay` passes every parameter to `NavDisplay`. `NativeTabDisplay` shows a `NavDisplay` above the app's `tabBar`, and leaves out `tabBar` while an entry above the selected tab's root has `tabBarHidden()`. `NativeSheetSceneStrategy` returns no scene, the navigation bar metadata has no effect, and `LocalNativeNavigationBar` is `false`, so screens draw their own top app bars. Back behaves as before: the single back stack overload follows the back stack exactly, and the per-tab overload returns to the first tab from the root of any other tab.
+`NativeNavDisplay` passes every parameter to `NavDisplay`. `NativeTabDisplay` shows a `NavDisplay` above the app's `tabBar`, and leaves out `tabBar` while an entry above the selected tab's root has `tabBarHidden()` or a screen calls `NativeTabBarHidden`. `NativeSheetSceneStrategy` returns no scene, the navigation bar metadata has no effect, and `LocalNativeNavigationBar` is `false`, so screens draw their own top app bars. Back behaves as before: the single back stack overload follows the back stack exactly, and the per-tab overload returns to the first tab from the root of any other tab.
 
 ## Compose containers on iOS
 
