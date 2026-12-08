@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -31,6 +32,8 @@ import dev.seungmin.nav3.uikit.NativeNavigation
 import dev.seungmin.nav3.uikit.NativeSheetSceneStrategy
 import dev.seungmin.nav3.uikit.NativeTabBarHidden
 import dev.seungmin.nav3.uikit.NativeTabDisplay
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 /** Where the system put the vertical bar on iPhone Duo ("leading", "trailing"), or null. */
@@ -68,6 +71,8 @@ fun TabsApp(onSignOut: (() -> Unit)? = null) {
         }
         // Shown as the Search tab's badge, which changes while the app runs.
         var searchBadge by rememberSaveable { mutableIntStateOf(0) }
+        // Outlives the screens, so a change scheduled from a screen still runs after it is gone.
+        val appScope = rememberCoroutineScope()
 
         NativeTabDisplay(
             backStacks = backStacks,
@@ -104,6 +109,15 @@ fun TabsApp(onSignOut: (() -> Unit)? = null) {
                         Button("Push detail 7 in Search tab") { search += Detail(7) }
                         Button("Open sheet in Search tab") { search += Settings }
                         Button("Open focus") { current += Focus }
+                        // Switches away while UIKit still has the second push to apply.
+                        Button("Push two and switch tab") {
+                            appScope.launch {
+                                home += Detail(1)
+                                delay(150)
+                                home += Detail(2)
+                                selected = 1
+                            }
+                        }
                         LiveControllersButton()
                         EventList()
                     }
@@ -135,6 +149,8 @@ fun TabsApp(onSignOut: (() -> Unit)? = null) {
                                 current.clear()
                                 current += Focus
                             }
+                            // The tab's root leaves, so this screen moves to the tab's new navigation stack.
+                            if (current.firstOrNull() == Home) Button("Drop tab root") { current.remove(Home) }
                         }
                     }
                 }
@@ -142,6 +158,17 @@ fun TabsApp(onSignOut: (() -> Unit)? = null) {
                     TabScreen(names[selected], describe(current)) {
                         BasicText("Settings sheet", style = TextStyle(fontSize = 22.sp))
                         Button("Close sheet") { current.removeLastOrNull() }
+                        // A new root while the sheet is still being dismissed, with the same sheet on top.
+                        Button("Restart tab under sheet") {
+                            val stack = current
+                            appScope.launch {
+                                stack.removeLastOrNull()
+                                delay(100)
+                                stack.clear()
+                                stack += Focus
+                                stack += Settings
+                            }
+                        }
                     }
                 }
                 entry<Focus>(metadata = screenBar("Focus") + NativeNavigation.tabBarHidden()) {

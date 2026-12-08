@@ -190,6 +190,14 @@ private fun StackApp() {
                             // the pop animation, and during it.
                             Button("Pop and reopen") { appScope.popAndReopen(backStack, key, 600) }
                             Button("Pop and reopen fast") { appScope.popAndReopen(backStack, key, 400) }
+                            // Drop this screen while the push of the next one still animates.
+                            Button("Push next and drop this") {
+                                appScope.launch {
+                                    backStack += Detail(key.id + 1)
+                                    delay(150)
+                                    backStack.remove(key)
+                                }
+                            }
                             BasicText("native=${nativeStackSizes() ?: "?"}")
                         }
                     }
@@ -197,7 +205,14 @@ private fun StackApp() {
                         Screen(describe()) {
                             BasicText("Settings sheet", style = TextStyle(fontSize = 22.sp))
                             Button("Open filter sheet") { backStack += Filter }
-                            Button("Close sheet") { backStack.removeLastOrNull() }
+                            if (backStack.size > 1) {
+                                Button("Close sheet") { backStack.removeLastOrNull() }
+                                // The sheet's entry becomes the pushed root while the sheet is still up.
+                                Button("Show as screen") {
+                                    backStack.clear()
+                                    backStack += Settings
+                                }
+                            }
                         }
                     }
                     entry<Filter>(metadata = sheet()) {
