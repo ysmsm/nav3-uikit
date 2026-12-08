@@ -19,10 +19,11 @@ import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDe
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.scene.DialogSceneStrategy
+import androidx.navigation3.scene.SinglePaneSceneStrategy
 import dev.seungmin.nav3.uikit.NativeNavigation
+import dev.seungmin.nav3.uikit.NativeSheetSceneStrategy
 import dev.seungmin.nav3.uikit.NativeTabDisplay
-import dev.seungmin.nav3.uikit.NativeTabRoot
-import dev.seungmin.nav3.uikit.SheetDetent
 
 /**
  * The top-level back stack of Navigation 3's `commonui` recipe, unchanged in behavior: one back
@@ -71,25 +72,27 @@ fun StackTabsApp() {
     CompositionLocalProvider(LocalAccent provides Color(0xFF1E8C5A)) {
         val topLevel = remember { TopLevelBackStack<NavKey>(Home) }
         val backStack = topLevel.backStack
-        val tabs = listOf(
-            NativeTabRoot(Home, "Home", icon = "house"),
-            NativeTabRoot(SearchHome, "Search", icon = "magnifyingglass"),
-            NativeTabRoot(Profile, "Profile", icon = "person.crop.circle"),
-        )
+        val tabRoots = listOf<NavKey>(Home, SearchHome, Profile)
         val describe = { backStack.joinToString(" > ") }
 
         NativeTabDisplay(
             backStack = backStack,
-            tabs = tabs,
+            tabRoots = tabRoots,
             onTabSelected = { topLevel.addTopLevel(it) },
+            tabBar = {
+                TabBar(tabRoots, tabRoots.indexOf(topLevel.topLevelKey)) { topLevel.addTopLevel(tabRoots[it]) }
+            },
             modifier = Modifier.fillMaxSize(),
             onBack = { topLevel.removeLast() },
             entryDecorators = listOf(
                 rememberSaveableStateHolderNavEntryDecorator(),
                 rememberViewModelStoreNavEntryDecorator(),
             ),
+            sceneStrategies = remember {
+                listOf(NativeSheetSceneStrategy(), DialogSceneStrategy(), SinglePaneSceneStrategy())
+            },
             entryProvider = entryProvider {
-                entry<Home>(metadata = NativeNavigation.title("Home", large = true)) {
+                entry<Home>(metadata = screenBar("Home", large = true)) {
                     StackTabScreen(describe()) {
                         StateCounters()
                         Button("Open detail 1") { topLevel.add(Detail(1)) }
@@ -99,32 +102,30 @@ fun StackTabsApp() {
                         LiveControllersButton()
                     }
                 }
-                entry<SearchHome>(metadata = NativeNavigation.title("Search", large = true)) {
+                entry<SearchHome>(metadata = screenBar("Search", large = true)) {
                     StackTabScreen(describe()) {
                         Button("Open detail 2") { topLevel.add(Detail(2)) }
                     }
                 }
-                entry<Profile>(metadata = NativeNavigation.title("Profile", large = true)) {
+                entry<Profile>(metadata = screenBar("Profile", large = true)) {
                     StackTabScreen(describe()) {
                         Button("Go to Home tab") { topLevel.addTopLevel(Home) }
                     }
                 }
-                entry<Detail>(metadata = { NativeNavigation.title("Detail ${it.id}") }) { key ->
+                entry<Detail>(metadata = { screenBar("Detail ${it.id}") }) { key ->
                     val vm = viewModel { DetailViewModel(key.id) }
                     StackTabScreen(describe()) {
                         Button("ViewModel taps: ${vm.taps}") { vm.taps++ }
                         Button("Push detail ${key.id + 10}") { topLevel.add(Detail(key.id + 10)) }
                     }
                 }
-                entry<Settings>(
-                    metadata = NativeNavigation.sheet(listOf(SheetDetent.Medium, SheetDetent.Large)),
-                ) {
+                entry<Settings>(metadata = sheet(medium = true)) {
                     StackTabScreen(describe()) {
                         BasicText("Settings sheet", style = TextStyle(fontSize = 22.sp))
                         Button("Close sheet") { topLevel.removeLast() }
                     }
                 }
-                entry<Focus>(metadata = NativeNavigation.title("Focus") + NativeNavigation.tabBarHidden()) {
+                entry<Focus>(metadata = screenBar("Focus") + NativeNavigation.tabBarHidden()) {
                     StackTabScreen(describe()) {
                         BasicText("Tab bar hidden here", style = TextStyle(fontSize = 22.sp))
                     }

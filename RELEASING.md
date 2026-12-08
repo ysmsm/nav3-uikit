@@ -4,7 +4,7 @@ Pushing a tag `v<version>` runs `.github/workflows/release.yml`. The workflow up
 
 Before tagging, run the [UI tests](https://github.com/ysmsm/nav3-uikit/actions/workflows/ui-tests.yml) workflow on `main` and check that every failure is a known issue. In `CHANGELOG.md`, rename **Unreleased** to the new version with the release date, add an empty **Unreleased** above it, and update the comparison links at the bottom. The workflow stops before publishing anything when `CHANGELOG.md` has no section for the tagged version.
 
-1. Set the version in the README's install snippet to the one being released and merge that change.
+1. Set the version in the install snippets of `README.md` and `README.ko.md` to the one being released and merge that change.
 2. Tag the merged commit and push the tag:
 
    ```sh

@@ -13,6 +13,7 @@ import platform.UIKit.UITab
 import platform.UIKit.UITabBarController
 import platform.UIKit.UIViewController
 import platform.UIKit.childViewControllers
+import platform.UIKit.navigationController
 
 /** Reads [read] from this screen's controller now and then; the containers move after composition. */
 @Composable
@@ -50,7 +51,8 @@ actual fun nativeStackSizes(): String? = pollController(::describeStackSizes)
 private fun describeStackSizes(screen: UIViewController): String? {
     var container: UIViewController? = screen
     while (container != null && container !is UITabBarController) container = container.parentViewController
-    val tabs = container as? UITabBarController ?: return null
+    // Outside a tab display: the screen's own navigation stack.
+    val tabs = container as? UITabBarController ?: return screen.navigationController?.viewControllers?.size?.toString()
     // Tabs built from UITab objects are not listed in viewControllers.
     return tabs.tabs.joinToString(",") {
         ((it as UITab).viewController as? UINavigationController)?.viewControllers?.size?.toString() ?: "-"

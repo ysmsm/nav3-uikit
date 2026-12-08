@@ -30,3 +30,4 @@ dependencyResolutionManagement {
 
 include(":nav3-uikit")
 include(":sample")
+include(":androidApp")

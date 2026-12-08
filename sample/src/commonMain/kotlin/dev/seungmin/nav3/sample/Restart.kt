@@ -12,7 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
-import dev.seungmin.nav3.uikit.NativeTab
+import androidx.navigation3.scene.SinglePaneSceneStrategy
+import dev.seungmin.nav3.uikit.NativeSheetSceneStrategy
 import dev.seungmin.nav3.uikit.NativeTabDisplay
 import kotlinx.serialization.Serializable
 
@@ -20,8 +21,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class TabRoot(val session: Int, val tab: Int) : Route
 
 /**
- * How many screens each tab's native navigation stack holds, such as "1,2", or null where not
- * applicable. Compared with the back stacks, it shows screens UIKit kept that the app removed.
+ * How many screens each tab's native navigation stack holds, such as "1,2", or how many the
+ * screen's own navigation stack holds outside a tab display; null where not applicable. Compared with the back stacks, it shows screens UIKit kept that the app removed.
  */
 @Composable
 expect fun nativeStackSizes(): String?
@@ -34,20 +35,31 @@ expect fun nativeStackSizes(): String?
 fun RestartApp() {
     var session by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable { mutableIntStateOf(0) }
-    val names = listOf("First", "Second")
+    val names = restartTabNames
     val stacks = remember(session) { names.indices.map { mutableStateListOf<NavKey>(TabRoot(session, it)) } }
     val describe = { tab: Int -> "${names[tab]}: " + stacks[tab].joinToString(" > ") }
     val finish = { tab: Int ->
         session++
         selected = tab
     }
+    // The Second tab's badge, which a new root must not lose.
+    var badge by rememberSaveable { mutableIntStateOf(0) }
 
     NativeTabDisplay(
-        tabs = names.mapIndexed { index, name -> NativeTab(stacks[index], name, icon = "circle") },
+        backStacks = stacks,
         selectedTab = selected,
         onTabSelected = { selected = it },
+        tabBar = {
+            AppTabBar(
+                roots = stacks.map { it.firstOrNull() },
+                selected = selected,
+                onSelect = { selected = it },
+                badges = listOf(null, badge.takeIf { it > 0 }?.toString()),
+            )
+        },
         modifier = Modifier.fillMaxSize(),
         onBack = { tab -> stacks[tab].removeLastOrNull() },
+        sceneStrategies = remember { listOf(NativeSheetSceneStrategy(), SinglePaneSceneStrategy()) },
         entryProvider = entryProvider {
             entry<TabRoot> { key ->
                 Screen(describe(key.tab)) {
@@ -55,6 +67,15 @@ fun RestartApp() {
                     Button("Open flow") { stacks[key.tab] += Detail(1) }
                     Button("Restart on First") { finish(0) }
                     Button("Restart on Second") { finish(1) }
+                    Button("Open sheet") { stacks[key.tab] += Settings }
+                    Button("Second badge: $badge") { badge++ }
+                }
+            }
+            // A sheet that a new root must dismiss.
+            entry<Settings>(metadata = sheet()) {
+                Screen(describe(selected)) {
+                    Button("Restart from sheet") { finish(selected) }
+                    Button("Close sheet") { stacks[selected].removeLastOrNull() }
                 }
             }
             entry<Detail> {

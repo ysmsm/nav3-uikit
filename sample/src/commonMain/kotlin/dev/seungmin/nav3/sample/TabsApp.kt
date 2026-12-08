@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -24,36 +25,31 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.scene.DialogSceneStrategy
+import androidx.navigation3.scene.SinglePaneSceneStrategy
 import dev.seungmin.nav3.uikit.NativeNavigation
-import dev.seungmin.nav3.uikit.NativeTab
-import dev.seungmin.nav3.uikit.NativeTabBarColors
+import dev.seungmin.nav3.uikit.NativeSheetSceneStrategy
 import dev.seungmin.nav3.uikit.NativeTabBarHidden
 import dev.seungmin.nav3.uikit.NativeTabDisplay
-import dev.seungmin.nav3.uikit.SheetDetent
 import kotlinx.serialization.Serializable
 
 /** Where the system put the vertical bar on iPhone Duo ("leading", "trailing"), or null. */
 @Composable
 expect fun verticalBarEdge(): String?
 
-/** A screen pushed with the tab bar hidden. */
+/**
+ * The first screen of a full-screen flow over the tabs: pushed on the selected tab with the tab
+ * bar hidden, which stays hidden for the screens pushed after it.
+ */
 @Serializable data object Focus : Route
 
-/** A pushed screen that hides the tab bar from its state. */
+/** A tab root with `tabBarHidden()`, which has no effect on a root: the tab bar stays shown. */
+@Serializable data object FocusRoot : Route
+
+/** A pushed screen that hides the tab bar from its state, with `NativeTabBarHidden`. */
 @Serializable data object Panel : Route
 
-/** Tab bar colors far from the system ones, so that a screenshot shows which colors apply. */
-private val SampleTabBarColors = NativeTabBarColors(
-    selectedIcon = Color(0xFFE8590C),
-    unselectedIcon = Color(0xFF2B8A3E),
-    badge = Color(0xFF1C7ED6),
-    badgeContent = Color(0xFFFFE066),
-)
-
-/**
- * [onSignOut], when set, adds a Sign out button to the Home tab. `NAV3_TAB_COLORS` starts the tab
- * bar in [SampleTabBarColors]; the Search tab turns them on and off.
- */
+/** [onSignOut], when set, adds a Sign out button to the Home tab. */
 @Composable
 fun TabsApp(onSignOut: (() -> Unit)? = null) {
     CompositionLocalProvider(LocalAccent provides Color(0xFF8A3FD1)) {
@@ -62,25 +58,30 @@ fun TabsApp(onSignOut: (() -> Unit)? = null) {
         val profile = rememberNavBackStack(config, Profile)
         val backStacks = listOf(home, search, profile)
         var selected by rememberSaveable { mutableIntStateOf(0) }
-        var homeBadge by rememberSaveable { mutableIntStateOf(0) }
-        var colored by rememberSaveable { mutableStateOf(launchFlag("NAV3_TAB_COLORS") != null) }
         // Only the selected tab can be interacted with, so screens act on its back stack.
         val current: NavBackStack<NavKey> = backStacks[selected]
         val describe = { stack: List<NavKey> -> stack.joinToString(" > ") }
         val names = listOf("Home", "Search", "Profile")
+        val selectTab = { tab: Int ->
+            selected = tab
+            EventLog.log("tab -> ${names[tab]}")
+        }
+        // Shown as the Search tab's badge, which changes while the app runs.
+        var searchBadge by rememberSaveable { mutableIntStateOf(0) }
 
         NativeTabDisplay(
-            tabs = listOf(
-                NativeTab(home, "Home", icon = "house", badge = homeBadge.takeIf { it > 0 }?.toString()),
-                NativeTab(search, "Search", icon = "magnifyingglass"),
-                NativeTab(profile, "Profile", icon = "person.crop.circle"),
-            ),
+            backStacks = backStacks,
             selectedTab = selected,
-            modifier = Modifier.fillMaxSize(),
-            onTabSelected = {
-                selected = it
-                EventLog.log("tab -> ${names[it]}")
+            onTabSelected = selectTab,
+            tabBar = {
+                AppTabBar(
+                    roots = backStacks.map { it.firstOrNull() },
+                    selected = selected,
+                    onSelect = selectTab,
+                    badges = listOf(null, searchBadge.takeIf { it > 0 }?.toString(), null),
+                )
             },
+            modifier = Modifier.fillMaxSize(),
             onBack = { tab ->
                 backStacks[tab].removeLastOrNull()
                 EventLog.log("onBack(${names[tab]}) -> ${describe(backStacks[tab])}")
@@ -89,9 +90,11 @@ fun TabsApp(onSignOut: (() -> Unit)? = null) {
                 rememberSaveableStateHolderNavEntryDecorator(),
                 rememberViewModelStoreNavEntryDecorator(),
             ),
-            tabBarColors = if (colored) SampleTabBarColors else NativeTabBarColors(),
+            sceneStrategies = remember {
+                listOf(NativeSheetSceneStrategy(), DialogSceneStrategy(), SinglePaneSceneStrategy())
+            },
             entryProvider = entryProvider {
-                entry<Home>(metadata = NativeNavigation.title("Home", large = true)) {
+                entry<Home>(metadata = screenBar("Home", large = true)) {
                     TabScreen(names[selected], describe(current)) {
                         onSignOut?.let { Button("Sign out", it) }
                         StateCounters()
@@ -105,53 +108,71 @@ fun TabsApp(onSignOut: (() -> Unit)? = null) {
                         EventList()
                     }
                 }
-                entry<SearchHome>(metadata = NativeNavigation.title("Search", large = true)) {
+                entry<SearchHome>(metadata = screenBar("Search", large = true)) {
                     TabScreen(names[selected], describe(current)) {
                         Button("Open detail 1") { current += Detail(1) }
                         Button("Open detail 2") { current += Detail(2) }
-                        Button("Add Home badge") { homeBadge++ }
-                        Button("Clear Home badge") { homeBadge = 0 }
-                        Button(if (colored) "Use system tab colors" else "Use sample tab colors") {
-                            colored = !colored
-                        }
                     }
                 }
-                entry<Profile>(metadata = NativeNavigation.title("Profile", large = true)) {
+                entry<Profile>(metadata = screenBar("Profile", large = true)) {
                     TabScreen(names[selected], describe(current)) {
                         Button("Go to Home tab") { selected = 0 }
                         Button("Open immersive") { current += Immersive }
+                        Button("Search badge: $searchBadge") { searchBadge++ }
                         Button("Open panel") { current += Panel }
                         ExpandControls()
                     }
                 }
-                entry<Detail>(metadata = { NativeNavigation.title("Detail ${it.id}") }) { key ->
+                entry<Detail>(metadata = { screenBar("Detail ${it.id}") }) { key ->
                     val vm = viewModel { DetailViewModel(key.id) }
                     TabScreen(names[selected], describe(current)) {
                         Button("ViewModel taps: ${vm.taps}") { vm.taps++ }
                         Button("Push detail ${key.id + 1}") { current += Detail(key.id + 1) }
                         Button("Pop to root") { while (current.size > 1) current.removeLastOrNull() }
+                        // Inside the focus flow: the new root is a screen below this one.
+                        if (Focus in current) {
+                            Button("Restart tab at focus") {
+                                current.clear()
+                                current += Focus
+                            }
+                        }
                     }
                 }
-                entry<Settings>(
-                    metadata = NativeNavigation.sheet(listOf(SheetDetent.Medium, SheetDetent.Large)),
-                ) {
+                entry<Settings>(metadata = sheet(medium = true)) {
                     TabScreen(names[selected], describe(current)) {
                         BasicText("Settings sheet", style = TextStyle(fontSize = 22.sp))
                         Button("Close sheet") { current.removeLastOrNull() }
                     }
                 }
-                entry<Focus>(metadata = NativeNavigation.title("Focus") + NativeNavigation.tabBarHidden()) {
+                entry<Focus>(metadata = screenBar("Focus") + NativeNavigation.tabBarHidden()) {
                     TabScreen(names[selected], describe(current)) {
                         BasicText("Tab bar hidden here", style = TextStyle(fontSize = 22.sp))
+                        Button("Next step") { current += Detail(1) }
+                        Button("Restart tab at focus root") {
+                            current.clear()
+                            current += FocusRoot
+                        }
+                        // The new root is the screen already shown, whose content is still composed.
+                        Button("Restart tab at focus") {
+                            current.clear()
+                            current += Focus
+                        }
+                        BasicText("native=${nativeStackSizes() ?: "?"}")
                     }
                 }
-                entry<Panel>(metadata = NativeNavigation.title("Panel")) {
+                entry<FocusRoot>(metadata = screenBar("Focus root") + NativeNavigation.tabBarHidden()) {
+                    TabScreen(names[selected], describe(current)) {
+                        BasicText("Tab bar shown on a root", style = TextStyle(fontSize = 22.sp))
+                        Button("Next step") { current += Detail(1) }
+                    }
+                }
+                entry<Panel>(metadata = screenBar("Panel")) {
                     TabScreen(names[selected], describe(current)) {
                         ExpandControls()
                         Button("Open focus") { current += Focus }
                     }
                 }
-                entry<Immersive>(metadata = NativeNavigation.navigationBarHidden()) {
+                entry<Immersive> {
                     TabScreen(names[selected], describe(current)) {
                         BasicText("No navigation bar here", style = TextStyle(fontSize = 22.sp))
                         Button("Back") { current.removeLastOrNull() }

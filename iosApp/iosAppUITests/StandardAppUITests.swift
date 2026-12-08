@@ -198,10 +198,12 @@ final class StandardAppUITests: SampleUITestCase {
         expectBackStack("Home > Lab")
     }
 
+    /// Without `navigationBar()` metadata the native bar stays hidden, and the content sees that
+    /// through `LocalNativeNavigationBar`.
     func testScreenWithoutBarMetadataShowsNoNativeBar() {
         openLab()
         tap("Open plain")
-        expectVisible("Native bar available")
+        expectVisible("No native bar here")
         settle()
         XCTAssertFalse(backButton.exists && backButton.isHittable, "native bar shown without being asked for")
         snapshot("plain")
@@ -209,6 +211,8 @@ final class StandardAppUITests: SampleUITestCase {
         expectVisible("Open plain")
     }
 
+    /// A screen with `navigationBar()` metadata sets its title and buttons on
+    /// `LocalNativeNavigationItem` from effects that follow its state.
     func testBarItemsFromContent() {
         openLab()
         tap("Open toolbar")

@@ -9,7 +9,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MultiContentMeasurePolicy
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.uikit.ComposeUIViewControllerConfiguration
 import androidx.compose.ui.window.ComposeUIViewController
 import kotlin.experimental.ExperimentalNativeApi
@@ -22,6 +27,7 @@ import platform.UIKit.addChildViewController
 import platform.UIKit.didMoveToParentViewController
 import platform.UIKit.removeFromParentViewController
 import platform.UIKit.willMoveToParentViewController
+
 /**
  * Root view controller for an app whose screens are shown by [NativeTabDisplay] or
  * [NativeNavDisplay]. Use it in place of `ComposeUIViewController`.
@@ -33,14 +39,18 @@ import platform.UIKit.willMoveToParentViewController
  * that has been waiting longest takes its place. A tab bar controller embedded in Compose works on
  * most iPhones, but on an open iPhone Duo the system does not show its tab bar in the vertical bar.
  * [NativeNavDisplay], and every display when this root is not used, is embedded through UIKit
- * interop, so Compose content around it stays visible.
+ * interop, so Compose content around it stays visible. With [NativeContainers.Compose] there are
+ * no native containers, and every display is drawn in Compose.
  *
  * [configure] works as in `ComposeUIViewController`. It configures the root's Compose view and
  * also the controller that hosts each entry of the displays inside it.
+ *
+ * [configuration] is provided to [content] as [LocalNativeNavigationConfiguration].
  */
 @OptIn(ExperimentalForeignApi::class)
 public fun NativeNavigationViewController(
     configure: ComposeUIViewControllerConfiguration.() -> Unit = {},
+    configuration: NativeNavigationConfiguration = NativeNavigationConfiguration(),
     content: @Composable () -> Unit,
 ): UIViewController {
     val root = UIViewController()
@@ -48,7 +58,10 @@ public fun NativeNavigationViewController(
     // The content lambda reaches the root only through the host's weak reference, so the root,
     // its Compose child, and this lambda do not form a cycle through Objective-C.
     val compose = ComposeUIViewController(configure) {
-        CompositionLocalProvider(LocalNativeRootHost provides host) { content() }
+        CompositionLocalProvider(
+            LocalNativeRootHost provides host,
+            LocalNativeNavigationConfiguration provides configuration,
+        ) { content() }
     }
     root.addFullScreenChild(compose)
     return root
@@ -124,23 +137,47 @@ internal enum class RootPlacement {
  * An embedded container sits in a wrapper that this library owns, and Compose only ever holds the
  * wrapper. Moving the container to the root is then one synchronous step that does not wait for
  * Compose to remove the wrapper.
+ *
+ * [hiddenContent] is composed here but never measured or placed, and its semantics are cleared:
+ * it takes no space, draws nothing, and is not seen by accessibility.
  */
 @Composable
-internal fun RootOrEmbeddedContainer(controller: UIViewController, modifier: Modifier) {
+internal fun RootOrEmbeddedContainer(
+    controller: UIViewController,
+    modifier: Modifier,
+    hiddenContent: @Composable () -> Unit,
+) {
     val host = LocalNativeRootHost.current
-    if (host == null) {
-        EmbeddedContainer(controller, modifier)
-        return
-    }
-    val claim = remember(host, controller) { RootClaim(host, controller) }
-    when (claim.placement) {
-        RootPlacement.Pending -> Unit
-        RootPlacement.Root -> DisposableEffect(claim) {
+    val claim = if (host != null) remember(host, controller) { RootClaim(host, controller) } else null
+    if (host != null && claim != null && claim.placement == RootPlacement.Root) {
+        DisposableEffect(claim) {
             host.attach(claim)
             onDispose {}
         }
-        RootPlacement.Embedded -> EmbeddedContainer(claim.wrapper, modifier)
     }
+    val embedded = when {
+        claim == null -> controller
+        claim.placement == RootPlacement.Embedded -> claim.wrapper
+        else -> null
+    }
+    // One layout node either way, so the display adds no node of its own to the parent's layout
+    // and `modifier` (with a weight, for example) reaches the parent while the container is embedded.
+    Layout(
+        contents = listOf(
+            { if (embedded != null) EmbeddedContainer(embedded, Modifier) },
+            { Box(Modifier.clearAndSetSemantics {}) { hiddenContent() } },
+        ),
+        modifier = if (embedded != null) modifier.fillMaxSize() else Modifier,
+        measurePolicy = FirstContentOnly,
+    )
+}
+
+/** Measures and places the first content only; the second is composed but not laid out. */
+private val FirstContentOnly = MultiContentMeasurePolicy { (shown, _), constraints ->
+    val placeables = shown.map { it.measure(constraints) }
+    val width = placeables.maxOfOrNull { it.width } ?: constraints.minWidth
+    val height = placeables.maxOfOrNull { it.height } ?: constraints.minHeight
+    layout(width, height) { placeables.forEach { it.place(0, 0) } }
 }
 
 internal class RootClaim(
