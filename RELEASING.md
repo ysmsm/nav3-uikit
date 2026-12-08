@@ -30,6 +30,14 @@ git tag -f v<version> <fixed commit>
 git push origin v<version>
 ```
 
+A deployment that passed validation but was still publishing when the workflow stopped waiting is published anyway. Do not move the tag or push it again, because the version cannot be uploaded twice. Wait until the version is on [Maven Central](https://repo1.maven.org/maven2/dev/seungmin/nav3/nav3-uikit/), then create the GitHub release the workflow skipped, with the version's `CHANGELOG.md` section as its notes:
+
+```sh
+gh release create v<version> --verify-tag --title <version> --prerelease --notes-file <notes>
+```
+
+Leave out `--prerelease` for a version without a hyphen.
+
 ## Secrets and the signing key
 
 The workflow reads four repository secrets:
