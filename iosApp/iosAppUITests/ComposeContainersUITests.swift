@@ -1,8 +1,7 @@
 import XCTest
 
 extension SampleUITestCase {
-    /// Passes when a tab button labelled `name` shows `badge`. UIKit reports a tab's badge in the
-    /// tab button's accessibility value.
+    /// Passes when a tab button labelled `name` shows `badge`.
     func expectTabBadge(_ name: String, _ badge: String, file: StaticString = #filePath, line: UInt = #line) {
         let matches = app.buttons.matching(NSPredicate(format: "label == %@", name))
         let deadline = Date().addingTimeInterval(5)
@@ -11,14 +10,31 @@ extension SampleUITestCase {
             usleep(200_000)
         } while Date() < deadline
         snapshot("failure")
-        XCTFail("tab \(name) has no badge \(badge):\n" + matches.debugDescription, file: file, line: line)
+        XCTFail(
+            "tab \(name) has no badge \(badge):\n" + matches.debugDescription
+                + "\ntab bar:\n" + app.tabBars.firstMatch.debugDescription,
+            file: file, line: line
+        )
     }
 
-    /// The badge in a tab button's value, or nil without a badge. UIKit reports badge "1" as the
-    /// value "1 item" and badge "2" as "2 items".
+    /// The badge of a tab button, or nil without a badge. UIKit reports it in the button's value,
+    /// badge "1" as "1 item" and badge "2" as "2 items". Where the value is empty, as on iOS 26,
+    /// the badge is a text inside the button or over it in the tab bar.
     func tabBadge(_ button: XCUIElement) -> String? {
-        guard let value = button.value as? String, !value.isEmpty else { return nil }
-        return value.split(separator: " ").first.map(String.init)
+        if let value = button.value as? String, !value.isEmpty {
+            return value.split(separator: " ").first.map(String.init)
+        }
+        guard button.exists else { return nil }
+        let isBadge = { (text: XCUIElement) in text.exists && !text.label.isEmpty && text.label != button.label }
+        if let inside = button.staticTexts.allElementsBoundByIndex.first(where: isBadge) {
+            return inside.label
+        }
+        let tabBar = app.tabBars.firstMatch
+        guard tabBar.exists else { return nil }
+        let frame = button.frame
+        return tabBar.staticTexts.allElementsBoundByIndex
+            .first { isBadge($0) && $0.frame.intersects(frame) }?
+            .label
     }
 }
 
