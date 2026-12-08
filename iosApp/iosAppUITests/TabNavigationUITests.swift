@@ -151,19 +151,67 @@ final class TabNavigationUITests: SampleUITestCase {
         XCTAssertTrue(tabButton("Search").isHittable)
     }
 
-    func testTabBadge() {
-        selectTab("Search")
-        expectBackStack("Search: SearchHome")
-        tap("Add Home badge")
-        tap("Add Home badge")
-        let home = tabButton("Home")
-        XCTAssertTrue(waitForValue(of: home) { $0.contains("2") }, "no badge: \(home.debugDescription)")
-        snapshot("badge")
-        tap("Clear Home badge")
-        XCTAssertTrue(waitForValue(of: home) { !$0.contains("2") }, "badge left: \(home.debugDescription)")
+    /// A full-screen flow over the tabs: `tabBarHidden()` on its first screen keeps the tab bar
+    /// hidden while later screens are pushed on top, until that screen is popped.
+    func testFullScreenFlowKeepsTabBarHidden() {
+        let search = tabButton("Search")
+        tap("Open focus")
+        tap("Next step")
+        expectBackStack("Home: Home > Focus > Detail(id=1)")
+        settle()
+        XCTAssertFalse(search.exists && search.isHittable, "tab bar shown inside the flow")
+        snapshot("flow-detail")
+
+        tapBack()
+        expectBackStack("Home: Home > Focus")
+        settle()
+        XCTAssertFalse(search.exists && search.isHittable, "tab bar shown inside the flow")
+
+        tapBack()
+        expectBackStack("Home: Home")
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(search.isHittable)
     }
 
-    /// A tab's root screen hides the tab bar from its own state.
+    /// `tabBarHidden()` on a tab's root has no effect: the tab bar stays shown on a root that has
+    /// it and on the screens pushed after it.
+    func testTabBarShownOnRootWithTabBarHidden() {
+        let search = tabButton("Search")
+        tap("Open focus")
+        expectBackStack("Home: Home > Focus")
+        tap("Restart tab at focus root")
+        expectBackStack("Home: FocusRoot")
+        settle()
+        snapshot("focus-root")
+        XCTAssertTrue(search.exists && search.isHittable, "tab bar hidden on a root with tabBarHidden()")
+
+        tap("Next step")
+        expectBackStack("Home: FocusRoot > Detail(id=1)")
+        settle()
+        XCTAssertTrue(search.exists && search.isHittable, "tab bar hidden above a root with tabBarHidden()")
+
+        tapBack()
+        expectBackStack("Home: FocusRoot")
+        settle()
+        XCTAssertTrue(search.exists && search.isHittable, "tab bar hidden after popping back to the root")
+    }
+
+    /// The sample's `tabBar` sets the Search tab's badge from state through `LocalNativeTabs`.
+    func testBadgeFollowsState() {
+        selectTab("Profile")
+        expectBackStack("Profile: Profile")
+        XCTAssertNil(tabBadge(tabButton("Search")), "badge before any was set: \(String(describing: tabButton("Search").value))")
+        tap("Search badge: 0")
+        expectTabBadge("Search", "1")
+        tap("Search badge: 1")
+        expectTabBadge("Search", "2")
+        snapshot("search-badge")
+        selectTab("Search")
+        expectBackStack("Search: SearchHome")
+        expectTabBadge("Search", "2")
+    }
+
+    /// A tab's root screen hides the tab bar from its own state with `NativeTabBarHidden`.
     func testTabBarHiddenFromStateAtRoot() {
         selectTab("Profile")
         expectBackStack("Profile: Profile")
@@ -217,49 +265,6 @@ final class TabNavigationUITests: SampleUITestCase {
     }
 }
 
-/// Drives the tab sample with `NAV3_TAB_COLORS`, which gives the tab bar's icons and badges colors
-/// of the app's own. XCUITest cannot read colors, so the test checks that tabs, badges, and hiding
-/// the tab bar work as without colors, and attaches screenshots that show the colors.
-final class ColoredTabBarUITests: SampleUITestCase {
-    override var sample: String? { "tabs" }
-    override var environment: [String: String] { ["NAV3_TAB_COLORS": "1"] }
-
-    func testTabsWorkWithColors() {
-        expectBackStack("Home: Home")
-        snapshot("colored")
-
-        selectTab("Search")
-        expectBackStack("Search: SearchHome")
-        XCTAssertTrue(isTabSelected("Search"))
-        tap("Add Home badge")
-        let home = tabButton("Home")
-        XCTAssertTrue(waitForValue(of: home) { $0.contains("1") }, "no badge: \(home.debugDescription)")
-        snapshot("colored-badge")
-
-        selectTab("Profile")
-        expectBackStack("Profile: Profile")
-        tap("Expand")
-        expectTabBar(shown: false, "tab bar still shown while expanded")
-        tap("Collapse")
-        expectTabBar(shown: true, "tab bar not back after collapsing")
-
-        // Back to the system colors, and colored again, with the badge still on the Home tab.
-        selectTab("Search")
-        tap("Use system tab colors")
-        expectVisible("Use sample tab colors")
-        settle()
-        snapshot("system-colors")
-        tap("Use sample tab colors")
-        expectVisible("Use system tab colors")
-        settle()
-        snapshot("colored-again")
-        XCTAssertTrue(waitForValue(of: home) { $0.contains("1") }, "badge lost: \(home.debugDescription)")
-        selectTab("Home")
-        expectBackStack("Home: Home")
-        XCTAssertTrue(isTabSelected("Home"))
-    }
-}
-
 private extension SampleUITestCase {
     /// Waits for UIKit's transitions, then for the tab bar to be usable or not, judged by the
     /// Search tab button.
@@ -273,14 +278,5 @@ private extension SampleUITestCase {
         } while Date() < deadline
         snapshot("failure")
         XCTFail(message, file: file, line: line)
-    }
-
-    func waitForValue(of element: XCUIElement, _ matches: (String) -> Bool) -> Bool {
-        let deadline = Date().addingTimeInterval(5)
-        repeat {
-            if element.exists, matches(element.value as? String ?? "") { return true }
-            usleep(200_000)
-        } while Date() < deadline
-        return false
     }
 }

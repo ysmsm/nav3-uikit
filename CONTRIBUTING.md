@@ -7,14 +7,20 @@
 
   | `NAV3_SAMPLE` | Sample |
   |---|---|
-  | `tabs` | The `NativeTab` tab sample, one back stack per tab. `NAV3_TAB_COLORS` starts it with tab bar colors of its own |
+  | `tabs` | The tab sample, with one back stack per tab through the `backStacks` overload. The Profile tab's "Search badge" button sets the Search tab's badge through `tabBar`, and its "Expand" button and the Panel screen it opens hide the tab bar from their state with `NativeTabBarHidden`. Home opens a full-screen flow (Focus) that hides the tab bar; Focus can restart the tab at itself or at a root that hides the tab bar |
   | `swap` | A sign-in display that the tab sample replaces |
-  | `restart` | Two tabs that get new roots when a flow finishes |
-  | `stack-tabs` | The `commonui` recipe's `TopLevelBackStack` with three tabs |
+  | `restart` | Two tabs that get new roots when a flow finishes. A sheet shows that a new root dismisses the old stack's sheet, and the "Second badge" button sets a badge that stays when the tab's `UITab` is replaced |
+  | `stack-tabs` | The `commonui` recipe's `TopLevelBackStack` with three tabs, through the `tabRoots` overload |
   | `showcase` | A travel app with realistic content, used for the README images. `NAV3_SHOWCASE` opens it on a pushed screen (`trip`), a sheet (`sheet`), or another tab (`saved`, `profile`); `NAV3_SHOWCASE=tour` plays the push, sheet, pop, and tab sequence of `docs/images/demo.gif` |
   | `swiftui-tabs`, `uikit-tabs` | A SwiftUI `TabView` and a plain `UITabBarController` without Compose, for comparing the system layout |
 
-  In the single-stack sample, `NAV3_LAYOUT=plain` calls the display without a modifier and `NAV3_LAYOUT=bar` places it above a Compose bar of the app's own. `NAV3_HOST=interop` uses a plain `ComposeUIViewController` as the root, which embeds the native containers in Compose.
+  In the single-stack sample, `NAV3_LAYOUT=plain` calls the display without a modifier and `NAV3_LAYOUT=bar` places it above a Compose bar of the app's own. `NAV3_HOST=interop` uses a plain `ComposeUIViewController` as the root, which embeds the native containers in Compose. On iOS, `NAV3_CONTAINERS=compose` uses `NativeContainers.Compose`, so every sample shows its displays in Compose, as on Android and desktop.
+- `androidApp/` is the Android app shell for the sample. The launch variables are intent extras there; `NAV3_HOST` and `NAV3_CONTAINERS` apply only on iOS.
+
+  ```sh
+  ./gradlew :androidApp:installDebug
+  adb shell am start -S -n dev.seungmin.nav3.sample/.MainActivity -e NAV3_SAMPLE tabs
+  ```
 - `iosApp/` is the iOS app shell and the XCUITest target. The Xcode project is generated from `project.yml` with XcodeGen.
 
 ## Build
@@ -23,9 +29,10 @@ Building needs JDK 21, the Android SDK, Xcode, and XcodeGen. The Kotlin, Compose
 
 ```sh
 ./gradlew :nav3-uikit:compileKotlinIosSimulatorArm64 :nav3-uikit:compileKotlinJvm :nav3-uikit:compileAndroidMain
-./gradlew :nav3-uikit:jvmTest          # unit tests of how a single back stack is split into tabs
+./gradlew :nav3-uikit:jvmTest          # unit tests of how a single back stack is split into tabs and when the tab bar is hidden
 ./gradlew :nav3-uikit:checkKotlinAbi   # fails when the public API differs from nav3-uikit/api
 ./gradlew :nav3-uikit:updateKotlinAbi  # rewrites nav3-uikit/api after an intended API change
+./gradlew :androidApp:assembleDebug     # the sample's Android app
 ./gradlew :nav3-uikit:publishToMavenLocal
 ```
 
@@ -45,14 +52,16 @@ xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
 
 The test classes and what each covers:
 
-- `NativeNavigationUITests` drives the single-stack sample and checks the `backStack: ...` label at the top of each screen.
-- `TabNavigationUITests` drives the tab sample: tab switching, per-tab state, reselecting a tab, programmatic selection, pushing into a hidden tab, sheets, a screen that hides the tab bar, tab badges, a screen that hides the tab bar from its state, where the tab container sits, and controller release.
-- `ColoredTabBarUITests` drives the tab sample with tab bar colors: tab switching, a badge, hiding the tab bar, and going back to the system colors and to the sample's again. XCUITest cannot read colors, so its screenshots show them.
-- `StandardAppUITests` drives the single-stack sample's Lab screen: a back the app refuses, a `NavigationBackHandler` that receives native back, a `DialogSceneStrategy` dialog, a screen without native bar metadata, bar items set from content, and controller release.
+- `NativeNavigationUITests` drives the single-stack sample and checks the `backStack: ...` label at the top of each screen: the back button, edge swipe-back and a cancelled swipe, state across push and pop, a programmatic pop to the root and replacement, sheets and dragging them down, two pushes in one frame, a screen without the navigation bar, and controller release.
+- `TabNavigationUITests` drives the tab sample: tab switching, per-tab state, reselecting a tab, programmatic selection, pushing into and opening a sheet in a hidden tab, sheets, a screen without the navigation bar, a screen that hides the tab bar, a full-screen flow that keeps it hidden over several screens, a badge that `tabBar` sets from state through `LocalNativeTabs`, a tab root with `tabBarHidden()` that still shows the tab bar, a screen that hides the tab bar from its state with `NativeTabBarHidden` (at a tab's root, popped, under a screen with `tabBarHidden()`, and in a tab that is not selected), where the tab container sits, and controller release.
+- `StandardAppUITests` drives the single-stack sample's Lab screen: a back the app refuses, a `NavigationBackHandler` that receives native back, a `DialogSceneStrategy` dialog, a screen without `navigationBar()` metadata that shows no native bar, a title and bar buttons set from content through `LocalNativeNavigationItem`, and controller release.
 - `RootSwapUITests` replaces the sign-in display with the tab display, checks where each container ends up, and signs out and in again to check that the root holds no container of a display that left.
 - `DefaultSizeUITests` and `ComposeBarUITests` run the single-stack sample without a modifier and above a Compose bar.
 - `TabRestartUITests` gives every tab a new root, with and without selecting another tab in the same frame, and checks that each tab's `UINavigationController` holds as many screens as its back stack.
+- `TabRestartSheetUITests` drives the restart sample: a badge that stays on its tab when new roots replace the tab's `UITab`, and a sheet that a new root dismisses.
 - `StackTabsUITests` drives the single back stack tab sample: each tab's part of the back stack, selecting a tab that is not in the back stack, swipe-back, reselecting a tab, programmatic selection, a sheet, a screen that hides the tab bar, and controller release.
+- `ComposeContainersUITests` runs the tab sample with `NAV3_CONTAINERS=compose`: no UIKit navigation or tab bar, push and pop through the app's buttons, a sheet entry shown as a screen, edge swipe-back, back at another tab's root selecting the first tab, switching tabs and the badge in the Compose tab bar, and `tabBarHidden()` and `NativeTabBarHidden` leaving out that bar.
+- `HostReuseUITests` and `TabHostReuseUITests` add a screen again while the screen that showed it is still leaving: reopening it during and just after the pop animation, from a deeper stack, and a tab whose new root is an entry its old stack had composed. They check that the app keeps running, that the native stack matches the back stack, and that the controllers are released.
 - `VerticalBarUITests` reads the vertical bar edge each screen reports and checks that the tab buttons and the back button sit on that edge and that the Compose content stays clear of them. Where the device reports no vertical bar, it checks that the tab bar is at the bottom.
 
 Two environment variables change what the tests run. `xcodebuild` passes a variable prefixed with `TEST_RUNNER_` to the test runner without the prefix.
@@ -70,7 +79,7 @@ Do not reach the inner display by toggling display power with `xcrun simctl io <
 
 ## Memory rule for iOS code
 
-Kotlin/Native's garbage collector cannot collect reference cycles that pass through Objective-C objects. Nothing reachable from a hosted controller's content lambda, a `UITab`'s view controller provider, or a UIKit delegate may hold a strong reference to `EntryHost` or a coordinator. Breaking this rule leaks popped screens. `testPoppedControllersAreReleased` in the UI test classes checks it.
+Kotlin/Native's garbage collector cannot collect reference cycles that pass through Objective-C objects. Nothing reachable from a hosted controller's content lambda, a `UITab`'s view controller provider, or a UIKit delegate may hold a strong reference to `EntryHost` or a coordinator. That includes what content reports to, such as an entry's back input and its `NativeTabBarHidden` requests, whose callbacks hold their coordinator weakly. The same goes for the functions the app passes in (`NativeNavigationConfiguration` and the `navigationItem { }` and `sheet { }` metadata): do not store them where a UIKit object keeps them together with a coordinator, and keep `NativeTabContext` free of coordinator references. Breaking this rule leaks popped screens. `testPoppedControllersAreReleased` in the UI test classes checks it.
 
 ## Pull requests
 

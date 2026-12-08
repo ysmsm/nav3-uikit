@@ -6,11 +6,38 @@ Every user-visible change to `dev.seungmin.nav3:nav3-uikit` is recorded here, in
 
 ## [0.1.0-dev02] - 2026-12-08
 
+The library now implements what Navigation 3 supports on each platform and hands the app the UIKit objects, instead of describing bars, tabs, and sheets in its own types. On iOS the app sets titles, bar buttons, tab images, badges, colors, and sheet detents on the `UINavigationItem`, `UITab`, `UITabBarController`, and `UISheetPresentationController` it is given. Code written for 0.1.0-dev01 needs changes; the README shows the new API.
+
 ### Added
 
-- `badge` on `NativeTab` and `NativeTabRoot`, shown as the tab's `badgeValue` on iOS and in the default tab bar elsewhere ([#7](https://github.com/ysmsm/nav3-uikit/issues/7)).
+- `NativeSheetSceneStrategy`, which goes in `sceneStrategies` like `DialogSceneStrategy` and presents entries with its `sheet()` metadata as native sheets on iOS. Other platforms return no scene, so the next strategy shows the entry.
+- `NativeNavigation.navigationBar()` metadata, which shows the native navigation bar on iOS while the entry is on top.
 - `NativeTabBarHidden`, which hides the tab bar of `NativeTabDisplay` from a screen's state ([#7](https://github.com/ysmsm/nav3-uikit/issues/7)).
-- `tabBarColors` on `NativeTabDisplay`, with `NativeTabBarColors` for the colors of the tab icons, titles, and badges ([#9](https://github.com/ysmsm/nav3-uikit/issues/9)).
+- iOS: `NativeNavigationConfiguration`, passed to `NativeNavigationViewController` or through `LocalNativeNavigationConfiguration`. It configures every `UINavigationController` and `UITabBarController` the displays create, and makes each tab's `UITab` from a `NativeTabContext`. Tab bar colors are set on the `UITabBarController` here; on other platforms the app's own `tabBar` draws them ([#9](https://github.com/ysmsm/nav3-uikit/issues/9)).
+- iOS: `NativeNavigation.navigationItem { }` and `LocalNativeNavigationItem`, which set up an entry's `UINavigationItem` before the push and change it from the entry's content.
+- iOS: `NativeSheetSceneStrategy.sheet { }` and `LocalNativeSheetPresentation`, which set up a sheet's `UISheetPresentationController` before it is presented and change it while it is shown.
+- iOS: `LocalNativeTabs`, the display's `UITab`s inside `tabBar`, through which `tabBar` sets badges, titles, and images that change while the app runs. Tab badges are the `UITab`'s `badgeValue`; on other platforms the app's own `tabBar` draws them ([#7](https://github.com/ysmsm/nav3-uikit/issues/7)).
+- iOS: `NativeContainers`, chosen in `NativeNavigationConfiguration.containers`. `NativeContainers.Compose` shows the displays in Compose, as on Android and desktop, for example where Liquid Glass is off.
+
+### Changed
+
+- `NativeTabDisplay` takes the back stacks themselves: `backStacks: List<List<T>>` for one back stack per tab, and `tabRoots: List<T>` for a single back stack. `tabBar` is required. It is drawn on Android and desktop, and on iOS with UIKit containers it is composed without being shown, with `LocalNativeTabs` set.
+- On iOS the native navigation bar is hidden for an entry without `navigationBar()` metadata, so a screen that draws its own top app bar looks as it does under `NavDisplay`. `LocalNativeNavigationBar` now tells whether the native bar is shown for the entry.
+- On iOS a sheet has UIKit's default look, a large detent without a grabber, until the app sets it up.
+- `tabBarHidden()` now hides the tab bar on Android and desktop too, where `NativeTabDisplay` leaves out `tabBar`. On every platform the tab bar stays hidden while later entries are pushed above the entry, and `tabBarHidden()` on a tab's root has no effect.
+- `NativeNavigationViewController` takes a `configuration`.
+
+### Removed
+
+- `NativeNavigation.title()`, `Title`, and `LargeTitle`. Set the title on the entry's `UINavigationItem`, and large titles with `navigationBar.prefersLargeTitles` in `NativeNavigationConfiguration.navigationController`.
+- `NativeNavigation.navigationBarHidden()` and `NavigationBarHidden`. An entry without `navigationBar()` metadata has no native bar.
+- `NativeNavigation.sheet()`, `Presentation`, `NativePresentation`, and `SheetDetent`. Use `NativeSheetSceneStrategy` and `NativeSheetSceneStrategy.sheet { }`.
+- `NativeNavigationBarItems` and `NativeBarButton`. Set bar buttons on `LocalNativeNavigationItem`.
+- `NativeTab`, `NativeTabRoot`, and the default tab bar on Android and desktop. Tab titles and images come from `NativeNavigationConfiguration.tab` on iOS, and from the app's `tabBar` elsewhere.
+
+### Fixed
+
+- iOS: the app no longer crashes when a screen is added again while the controller that showed it is still leaving, for example when it is reopened during the pop animation.
 
 ## [0.1.0-dev01] - 2026-10-17
 

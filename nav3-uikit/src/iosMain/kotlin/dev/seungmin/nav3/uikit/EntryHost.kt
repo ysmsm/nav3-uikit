@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalNativeApi::class)
+
 package dev.seungmin.nav3.uikit
 
 import androidx.compose.runtime.Composable
@@ -17,14 +19,15 @@ import androidx.navigationevent.NavigationEventInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ref.WeakReference
+import platform.UIKit.UIAction
 import platform.UIKit.UIAdaptivePresentationControllerDelegateProtocol
 import platform.UIKit.UIColor
 import platform.UIKit.UIModalPresentationOverFullScreen
 import platform.UIKit.UIModalPresentationPageSheet
 import platform.UIKit.UIModalTransitionStyleCrossDissolve
-import platform.UIKit.UINavigationItemLargeTitleDisplayMode
+import platform.UIKit.UINavigationItem
 import platform.UIKit.UIPresentationController
-import platform.UIKit.UISheetPresentationControllerDetent
+import platform.UIKit.UISheetPresentationController
 import platform.UIKit.UIViewController
 import platform.UIKit.hidesBottomBarWhenPushed
 import platform.UIKit.navigationItem
@@ -46,8 +49,10 @@ internal class ParentLocals(initial: CompositionLocalContext) {
 internal class HostEnvironment(
     val parentLocals: ParentLocals,
     val configure: ComposeUIViewControllerConfiguration.() -> Unit,
-    /** An entry's back handlers, navigation bar request, or tab bar request changed. */
+    /** An entry's back handlers or [NativeTabBarHidden] calls changed. */
     val onEntryChromeChanged: () -> Unit,
+    /** An entry's content left composition. */
+    val onContentLeft: () -> Unit,
 )
 
 /**
@@ -59,7 +64,8 @@ internal class HostEnvironment(
  * [ParentLocals]; delegates and callbacks hold weak references.
  *
  * An entry that a scene strategy shows in an overlay scene is hosted with that scene's content
- * ([overlay]) over a clear, full-screen controller, so the screens below stay visible.
+ * ([overlay]) over a clear, full-screen controller, so the screens below stay visible. A sheet
+ * entry is hosted with its own content, like a pushed entry.
  */
 internal class EntryHost<T : Any>(
     entry: NavEntry<T>,
@@ -67,6 +73,10 @@ internal class EntryHost<T : Any>(
     environment: HostEnvironment,
 ) {
     val contentKey: Any = entry.contentKey
+
+    /** The environment of the coordinator that shows this host. */
+    var environment: HostEnvironment = environment
+        private set
 
     /** Entries keep the presentation they were created with. */
     val isOverlay: Boolean = overlay != null
@@ -77,16 +87,38 @@ internal class EntryHost<T : Any>(
     val viewController: UIViewController =
         hostedController(content, environment, transparent = isOverlay)
 
-    private val navigationItem =
-        EntryNavigationItem(viewController, environment.onEntryChromeChanged).also { content.navigationItem = it }
+    /**
+     * The back action the coordinator gave this entry's navigation item. Its handler holds this
+     * host and the coordinator weakly.
+     */
+    var backAction: UIAction? = null
 
     /**
-     * Whether the native navigation bar is shown while this entry is on top: when the entry can
-     * show it and asks for it with a title or [NativeNavigationBarItems].
+     * Whether the entry is the root of its navigation stack, as the coordinator last set it.
+     * [NativeNavigation.TabBarHidden] has no effect on a root, but UIKit would hide the tab bar
+     * for a root controller with `hidesBottomBarWhenPushed`.
      */
+    var isRoot: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            applyMetadata()
+        }
+
+    /** Whether the entry is pushed, rather than presented. */
+    val isPushed: Boolean
+        get() = content.pushed
+
+    /**
+     * Whether the entry's content is in composition. It stays there after [retire] until the
+     * controller's composition runs again or Compose disposes it.
+     */
+    val isComposed: Boolean
+        get() = content.composed
+
+    /** Whether the native navigation bar is shown while this entry is on top. */
     val showsNavigationBar: Boolean
-        get() = content.navigationBarAvailable &&
-            (content.entry.metadata[NativeNavigation.Title] != null || navigationItem.requested)
+        get() = content.navigationBarShown
 
     /**
      * Whether the entry's content has an enabled back handler (`NavigationBackHandler`,
@@ -100,7 +132,10 @@ internal class EntryHost<T : Any>(
     val requestsTabBarHidden: Boolean
         get() = content.tabBarRequests.hidden
 
-    /** Whether [NativeNavigation.tabBarHidden] metadata hides the tab bar while the entry is pushed. */
+    /**
+     * Whether UIKit hides the tab bar while this entry is in its navigation stack, from
+     * [NativeNavigation.TabBarHidden] metadata. Never on a root.
+     */
     val hidesTabBarWhenPushed: Boolean
         get() = viewController.hidesBottomBarWhenPushed
 
@@ -112,6 +147,11 @@ internal class EntryHost<T : Any>(
         viewController.view.backgroundColor =
             if (isOverlay) UIColor.clearColor else UIColor.systemBackgroundColor
         NativeNavDiagnostics.track(viewController)
+        val navigationItem = viewController.navigationItem
+        content.navigationItem = WeakReference(navigationItem)
+        // Once, before the push: later metadata carries a new lambda whenever the back stack
+        // changes, and running it again would undo what the content changed since.
+        entry.metadata[NativeNavigationItemKey]?.invoke(navigationItem)
         applyMetadata()
     }
 
@@ -130,17 +170,12 @@ internal class EntryHost<T : Any>(
             viewController.modalTransitionStyle = UIModalTransitionStyleCrossDissolve
             return
         }
-        val sheet = content.entry.metadata[NativeNavigation.Presentation] as? NativePresentation.Sheet
-            ?: NativePresentation.Sheet()
         viewController.modalPresentationStyle = UIModalPresentationPageSheet
+        // Each presentation can have its own presentation controller, so a host that is presented
+        // again after the user dismissed it is set up again.
         viewController.sheetPresentationController?.let { controller ->
-            controller.detents = sheet.detents.map {
-                when (it) {
-                    SheetDetent.Medium -> UISheetPresentationControllerDetent.mediumDetent()
-                    SheetDetent.Large -> UISheetPresentationControllerDetent.largeDetent()
-                }
-            }
-            controller.prefersGrabberVisible = sheet.grabberVisible
+            content.entry.metadata[NativeSheetKey]?.invoke(controller)
+            content.sheetPresentation = WeakReference(controller)
         }
         // UIKit holds presentation delegates weakly, so this host keeps it alive.
         val delegate = SheetPresentationDelegate(this, coordinator)
@@ -153,16 +188,25 @@ internal class EntryHost<T : Any>(
         content.active = false
     }
 
+    /**
+     * Shows [newEntry] again after [retire], for the coordinator with [environment]. The content
+     * has not left composition yet, so it continues with its state.
+     */
+    fun reactivate(newEntry: NavEntry<T>, overlay: (@Composable () -> Unit)?, environment: HostEnvironment) {
+        content.active = true
+        if (environment !== this.environment) {
+            this.environment = environment
+            content.backInput.onChanged = environment.onEntryChromeChanged
+            content.tabBarRequests.onChanged = environment.onEntryChromeChanged
+            // Made again by the new coordinator; this one calls the old coordinator.
+            backAction = null
+        }
+        update(newEntry, overlay)
+    }
+
     private fun applyMetadata() {
-        val metadata = content.entry.metadata
-        navigationItem.metadataTitle = metadata[NativeNavigation.Title]
-        viewController.navigationItem.largeTitleDisplayMode =
-            if (metadata[NativeNavigation.LargeTitle] == true) {
-                UINavigationItemLargeTitleDisplayMode.UINavigationItemLargeTitleDisplayModeAlways
-            } else {
-                UINavigationItemLargeTitleDisplayMode.UINavigationItemLargeTitleDisplayModeNever
-            }
-        viewController.hidesBottomBarWhenPushed = metadata[NativeNavigation.TabBarHidden] == true
+        viewController.hidesBottomBarWhenPushed =
+            !isRoot && content.entry.metadata[NativeNavigation.TabBarHidden] == true
     }
 }
 
@@ -175,12 +219,25 @@ private class EntryContent<T : Any>(
     var overlay by mutableStateOf(overlay)
     var active by mutableStateOf(true)
     var pushed by mutableStateOf(true)
-    var navigationItem: EntryNavigationItem? = null
     val backInput = EntryBackInput().apply { onChanged = environment.onEntryChromeChanged }
+
+    /** The entry's [NativeTabBarHidden] calls. They outlive [retire], as the content does. */
     val tabBarRequests = TabBarHiddenRequests(environment.onEntryChromeChanged)
 
-    val navigationBarAvailable: Boolean
-        get() = pushed && entry.metadata[NativeNavigation.NavigationBarHidden] != true
+    /** Whether [entry]'s content is in composition; set from the composition itself. */
+    var composed = false
+
+    /** Called when the content leaves composition. Must not hold the coordinator strongly. */
+    val onContentLeft = environment.onContentLeft
+
+    // Weak: the controller keeps its navigation item, and a sheet presentation controller holds
+    // the controller it presents, which would close a cycle through the controller's content.
+    var navigationItem: WeakReference<UINavigationItem>? = null
+    var sheetPresentation by mutableStateOf<WeakReference<UISheetPresentationController>?>(null)
+
+    /** Whether the native navigation bar is shown for the entry: pushed, with the bar's metadata. */
+    val navigationBarShown: Boolean
+        get() = pushed && entry.metadata[NativeNavigation.NavigationBar] == true
 }
 
 /** Reports whether an entry's content handles back, and delivers native back actions to it. */
@@ -225,9 +282,12 @@ private fun <T : Any> hostedController(
         val ownLocals = currentCompositionLocalContext
         CompositionLocalProvider(parentLocals.value) {
             CompositionLocalProvider(ownLocals) {
+                val navigationBarShown = content.navigationBarShown
                 CompositionLocalProvider(
-                    LocalNativeNavigationBarAvailable provides content.navigationBarAvailable,
-                    LocalEntryNavigationItem provides content.navigationItem,
+                    LocalNativeNavigationBarShown provides navigationBarShown,
+                    LocalEntryNavigationItem provides
+                        if (navigationBarShown) content.navigationItem?.value else null,
+                    LocalEntrySheetPresentation provides content.sheetPresentation?.value,
                     LocalTabBarHiddenRequests provides content.tabBarRequests,
                 ) {
                     val dispatcherOwner = LocalNavigationEventDispatcherOwner.current
@@ -238,6 +298,15 @@ private fun <T : Any> hostedController(
                     }
                     // Leaving composition here is what lets Navigation 3 run the decorators' onPop.
                     if (content.active) {
+                        // Reports when the content leaves, by recomposition after retire() or by
+                        // Compose disposing the scene.
+                        DisposableEffect(content) {
+                            content.composed = true
+                            onDispose {
+                                content.composed = false
+                                content.onContentLeft()
+                            }
+                        }
                         val overlay = content.overlay
                         if (overlay != null) overlay() else content.entry.Content()
                     }
@@ -247,7 +316,6 @@ private fun <T : Any> hostedController(
     }
 }
 
-@OptIn(ExperimentalNativeApi::class)
 private class SheetPresentationDelegate<T : Any>(
     host: EntryHost<T>,
     coordinator: UIKitNavigationCoordinator<T>,

@@ -28,8 +28,9 @@ import androidx.navigationevent.NavigationEvent
  * The parameters are those of [androidx.navigation3.ui.NavDisplay], so a call site can switch
  * between the two by changing the function name. On iOS each entry is hosted in its own
  * `UIViewController` inside a `UINavigationController`, which gives the system push/pop
- * transitions, the edge swipe-back gesture, the native navigation bar, and sheets. Other platforms
- * pass every parameter on to [androidx.navigation3.ui.NavDisplay].
+ * transitions, the edge swipe-back gesture, the native navigation bar, and sheets. Other platforms,
+ * and iOS with `NativeContainers.Compose`, pass every parameter on to
+ * [androidx.navigation3.ui.NavDisplay].
  *
  * On iOS the native container fills the space [modifier] leaves it, because Compose cannot measure
  * a UIKit view's content. A call site without `Modifier.fillMaxSize()` therefore shows its screens
@@ -37,14 +38,16 @@ import androidx.navigationevent.NavigationEvent
  *
  * On iOS the transition parameters, [sizeTransform], [contentAlignment],
  * [sceneDecoratorStrategies], and [sharedTransitionScope] have no effect, because UIKit animates
- * the transitions. [sceneStrategies] run as they do in `NavDisplay`: an entry that a strategy shows
- * in an [androidx.navigation3.scene.OverlayScene], such as an entry with [DialogSceneStrategy.dialog]
- * metadata, is presented over the screens below it with that scene's own content. Every other entry
- * is pushed on its own.
+ * the transitions. [sceneStrategies] run as they do in `NavDisplay`. With [NativeSheetSceneStrategy]
+ * in the list, an entry with [NativeSheetSceneStrategy.sheet] metadata is presented as a native
+ * sheet with the entry's own content, and so is every entry after it. An entry that another
+ * strategy shows in an [androidx.navigation3.scene.OverlayScene], such as an entry with
+ * [DialogSceneStrategy.dialog] metadata, is presented over the screens below it with that scene's
+ * own content. Every other entry is pushed on its own.
  *
- * The native navigation bar appears only for entries that ask for it, with [NativeNavigation.title]
- * metadata or [NativeNavigationBarItems]. Screens that draw their own top app bar look the same as
- * under `NavDisplay`.
+ * The native navigation bar is shown only while the top pushed entry has
+ * [NativeNavigation.NavigationBar] metadata. Screens that draw their own top app bar look the same
+ * as under `NavDisplay`. Sheets and overlays have no native navigation bar.
  *
  * The back stack stays the source of truth. When the user pops a screen natively (swipe-back, the
  * back button, or dragging a sheet down), [onBack] is called once per removed entry.

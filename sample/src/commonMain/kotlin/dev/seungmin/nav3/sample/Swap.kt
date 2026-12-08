@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import dev.seungmin.nav3.uikit.NativeNavDisplay
-import dev.seungmin.nav3.uikit.NativeNavigation
 import kotlinx.serialization.Serializable
 
 @Serializable data object SignIn : Route
@@ -43,7 +42,7 @@ fun SwapApp() {
             backStack = backStack,
             modifier = Modifier.fillMaxSize(),
             entryProvider = entryProvider {
-                entry<SignIn>(metadata = NativeNavigation.title("Sign in")) {
+                entry<SignIn>(metadata = screenBar("Sign in")) {
                     Screen(backStack.joinToString(" > ")) {
                         BasicText("container=${containerPlacement() ?: "?"}")
                         BasicText("root children=${rootChildCount() ?: "?"}")

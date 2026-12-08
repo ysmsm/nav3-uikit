@@ -1,7 +1,9 @@
 package dev.seungmin.nav3.uikit
 
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalContext
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.uikit.ComposeUIViewControllerConfiguration
 import androidx.navigation3.runtime.NavEntry
 import kotlin.experimental.ExperimentalNativeApi
@@ -26,10 +28,22 @@ import platform.darwin.dispatch_get_main_queue
  * asks for. Native pops inside a tab are applied by UIKit first and reported through [onBack];
  * [onNativeChange] makes the display call [update] again, which undoes a pop the caller did not
  * follow.
+ *
+ * The app makes each tab's [UITab] through [NativeNavigationConfiguration.tab], once when the tab
+ * is created and again when its root key changes. A tab whose root key changes also gets a new
+ * navigator, and so a new `UINavigationController`: UIKit does not let two [UITab]s share a view
+ * controller, and the new root replaces the tab's whole stack anyway. An entry of the old stack
+ * that is in the new one moves over with its host (see [RetiredHosts]).
+ *
+ * [tabs] holds the current [UITab]s as Compose state, for [LocalNativeTabs].
+ *
+ * The tab bar follows the selected tab's top pushed entry: UIKit hides it for
+ * [NativeNavigation.TabBarHidden] metadata, and this coordinator for [NativeTabBarHidden] calls.
  */
 internal class UIKitTabCoordinator<T : Any>(
     parentLocals: CompositionLocalContext,
     private val configure: ComposeUIViewControllerConfiguration.() -> Unit,
+    configuration: NativeNavigationConfiguration,
     private val onTabSelected: (index: Int) -> Unit,
     private val onBack: (tab: Int) -> Unit,
     private val onNativeChange: () -> Unit,
@@ -38,18 +52,22 @@ internal class UIKitTabCoordinator<T : Any>(
 
     /** Shared by every tab's navigator. */
     private val parentLocals = ParentLocals(parentLocals)
+
+    /**
+     * Shared by every tab's navigator, so that a tab's new navigator shows an entry with the host
+     * of the navigator it replaces while that host's content is still composed.
+     */
+    private val retiredHosts = RetiredHosts<T>()
     private val navigators = mutableListOf<UIKitNavigationCoordinator<T>>()
     private val uiTabs = mutableListOf<UITab>()
 
-    /** What each tab's image was made from, so it is only redrawn when that changes. */
-    private val iconSources = mutableListOf<Any?>()
+    /** The tabs as UIKit shows them, by index; empty until the first [update]. */
+    var tabs: List<UITab> by mutableStateOf(emptyList())
+        private set
+
+    /** The root key each tab's [UITab] was made for. */
+    private val tabRoots = mutableListOf<Any?>()
     private var selectedTab = 0
-
-    /** The colors in the tab bar's appearances; unspecified colors leave them untouched. */
-    private var colors = NativeTabBarColors()
-
-    /** The tab bar's appearances before [colors] first changed them. */
-    private var systemAppearances: SystemTabBarAppearances? = null
 
     /** Whether this coordinator hid the tab bar for [NativeTabBarHidden]. */
     private var hiddenByContent = false
@@ -63,30 +81,52 @@ internal class UIKitTabCoordinator<T : Any>(
 
     init {
         tabBarController.delegate = delegate
+        configuration.tabBarController(tabBarController)
     }
 
+    /**
+     * Shows one tab per element of [roots], each with the [entries] of the same index. A tab whose
+     * root key differs from the last update gets a new navigator and a new [UITab] from
+     * [configuration]; its old navigator is disposed. Its new stack shows without a transition.
+     */
     fun update(
-        tabs: List<TabLabel>,
+        roots: List<Any?>,
         entries: List<List<NavEntry<T>>>,
-        overlays: List<Map<Any, @Composable () -> Unit>>,
+        overlays: List<SceneOverlays>,
         selectedTab: Int,
-        colors: NativeTabBarColors,
         parentLocals: CompositionLocalContext,
+        configuration: NativeNavigationConfiguration,
     ) {
         if (disposed) return
         this.parentLocals.value = parentLocals
         this.selectedTab = selectedTab
-        if (tabs.size != navigators.size) resize(tabs)
+        if (roots.size != navigators.size) resize(roots, configuration)
 
-        tabs.forEachIndexed { index, tab ->
-            val uiTab = uiTabs[index]
-            if (uiTab.title != tab.title) uiTab.title = tab.title
-            if (uiTab.badgeValue != tab.badge) uiTab.badgeValue = tab.badge
-            if (iconSources[index] != tab.iconSource) {
-                iconSources[index] = tab.iconSource
-                uiTab.image = tabImage(tab)
+        val replaced = mutableListOf<UIKitNavigationCoordinator<T>>()
+        roots.forEachIndexed { index, root ->
+            if (tabRoots[index] != root) {
+                // UIKit does not let the new UITab return the controller the old one still owns.
+                val navigator = makeNavigator(index, configuration)
+                replaced += navigators[index]
+                navigators[index] = navigator
+                tabRoots[index] = root
+                uiTabs[index] = makeTab(configuration, index, root, navigator.navigationController)
             }
+        }
+        if (replaced.isNotEmpty()) {
+            // A sheet of an old stack would otherwise stay up, presented from the tab bar
+            // controller, and keep the new stack from presenting its own.
+            replaced.forEach { old ->
+                if (old.navigationController.presentedViewController != null) {
+                    old.navigationController.dismissViewControllerAnimated(false, completion = null)
+                }
+            }
+            tabBarController.setTabs(uiTabs.toList(), animated = false)
+            tabs = uiTabs.toList()
+            replaced.forEach { it.dispose() }
+        }
 
+        roots.indices.forEach { index ->
             // Only the tab that stays on screen animates. UIKit leaves a tab's transition half
             // done when the tab is switched away during it, with the old screens still stacked.
             navigators[index].setEntries(entries[index], overlays[index], animate = index == selectedTab)
@@ -94,48 +134,14 @@ internal class UIKitTabCoordinator<T : Any>(
 
         val wanted = uiTabs[selectedTab]
         if (tabBarController.selectedTab != wanted) tabBarController.selectedTab = wanted
-        updateColors(colors)
         updateTabBarHidden()
     }
 
     /**
-     * Makes UIKit draw every tab item again. A tab item that is already on screen keeps the colors
-     * it was drawn with when only the appearance changes: on iOS 27 a color that the appearance
-     * no longer sets stays, and a color it sets again after that does not show.
-     */
-    private fun redrawTabItems() {
-        uiTabs.forEach { tab ->
-            val image = tab.image
-            tab.image = null
-            tab.image = image
-            val badge = tab.badgeValue
-            tab.badgeValue = null
-            tab.badgeValue = badge
-        }
-    }
-
-    /**
-     * Puts [colors] into the tab bar's appearances. Each appearance is a copy of the tab bar's own,
-     * so everything but the item colors stays as the system made it. The scroll edge appearance
-     * is only set when the system set one: without it, UIKit derives the scroll edge look from the
-     * standard appearance, with a transparent background, and so also takes its colors.
-     */
-    private fun updateColors(colors: NativeTabBarColors) {
-        if (colors == this.colors) return
-        this.colors = colors
-        val tabBar = tabBarController.tabBar
-        val system = systemAppearances
-            ?: SystemTabBarAppearances(tabBar.standardAppearance, tabBar.scrollEdgeAppearance)
-                .also { systemAppearances = it }
-        tabBar.standardAppearance = system.standard.withColors(colors)
-        tabBar.scrollEdgeAppearance = system.scrollEdge?.withColors(colors)
-        redrawTabItems()
-    }
-
-    /**
      * Shows or hides the tab bar for the [NativeTabBarHidden] calls of the selected tab's top
-     * entry. While that entry hides the tab bar through its metadata, UIKit hides it with the push
-     * transition, and this leaves the tab bar alone so that the two do not fight.
+     * pushed entry. While [NativeNavigation.TabBarHidden] metadata in that tab's stack hides the
+     * tab bar, UIKit hides it with the push transition, and this leaves the tab bar alone so that
+     * the two do not fight.
      */
     private fun updateTabBarHidden() {
         if (disposed || tabBarUpdateWaiting) return
@@ -156,7 +162,7 @@ internal class UIKitTabCoordinator<T : Any>(
             if (!queued) dispatch_async(dispatch_get_main_queue(), retry)
             return
         }
-        if (navigator.topHidesTabBarWhenPushed) return
+        if (navigator.hidesTabBarByMetadata) return
         val hidden = navigator.topRequestsTabBarHidden
         if (hidden == hiddenByContent) return
         hiddenByContent = hidden
@@ -168,6 +174,7 @@ internal class UIKitTabCoordinator<T : Any>(
         tabBarController.delegate = null
         navigators.forEach { it.dispose() }
         navigators.clear()
+        retiredHosts.clear()
     }
 
     /**
@@ -183,36 +190,58 @@ internal class UIKitTabCoordinator<T : Any>(
     }
 
     /** Adds or removes tabs at the end; the tabs that stay keep their screens. */
-    private fun resize(tabs: List<TabLabel>) {
-        while (navigators.size > tabs.size) {
+    private fun resize(roots: List<Any?>, configuration: NativeNavigationConfiguration) {
+        while (navigators.size > roots.size) {
             navigators.removeLast().dispose()
             uiTabs.removeLast()
-            iconSources.removeLast()
+            tabRoots.removeLast()
         }
+        for (index in navigators.size until roots.size) {
+            val navigator = makeNavigator(index, configuration)
+            navigators += navigator
+            uiTabs += makeTab(configuration, index, roots[index], navigator.navigationController)
+            tabRoots += roots[index]
+        }
+        tabBarController.setTabs(uiTabs.toList(), animated = false)
+        tabs = uiTabs.toList()
+    }
+
+    /** Makes the navigator of tab [index], with a new `UINavigationController`. */
+    private fun makeNavigator(
+        index: Int,
+        configuration: NativeNavigationConfiguration,
+    ): UIKitNavigationCoordinator<T> {
         // The navigators must not capture this coordinator.
         val onBack = onBack
         val onNativeChange = onNativeChange
-        val onTopChromeChanged = weakly(this) { it.updateTabBarHidden() }
-        for (index in navigators.size until tabs.size) {
-            val tab = tabs[index]
-            val navigator = UIKitNavigationCoordinator<T>(
-                parentLocals = parentLocals,
-                configure = configure,
-                onBack = { onBack(index) },
-                onNativeChange = onNativeChange,
-                onTopChromeChanged = onTopChromeChanged,
-            )
-            navigators += navigator
-            uiTabs += tabFor(index, tab, navigator.navigationController)
-            iconSources += tab.iconSource
-        }
-        tabBarController.setTabs(uiTabs.toList(), animated = false)
+        return UIKitNavigationCoordinator(
+            parentLocals = parentLocals,
+            configure = configure,
+            configureNavigationController = configuration.navigationController,
+            onBack = { onBack(index) },
+            onNativeChange = onNativeChange,
+            retiredHosts = retiredHosts,
+            onTopChromeChanged = weakly(this) { it.updateTabBarHidden() },
+        )
     }
 }
 
-// A top-level function so the provider block, which UIKit keeps, captures only the controller.
-private fun tabFor(index: Int, tab: TabLabel, controller: UIViewController): UITab =
-    UITab(tab.title, tabImage(tab), "tab-$index") { controller }.also { it.badgeValue = tab.badge }
+// A top-level function so nothing the app's tab, or its provider block, keeps can reach the
+// coordinator.
+private fun makeTab(
+    configuration: NativeNavigationConfiguration,
+    index: Int,
+    root: Any?,
+    controller: UIViewController,
+): UITab {
+    val identifier = "tab-$index"
+    val tab = configuration.tab(NativeTabContext(index, root, identifier, controller))
+    check(tab.identifier == identifier) {
+        "NativeNavigationConfiguration.tab returned a UITab with identifier \"${tab.identifier}\" " +
+            "for tab $index; it must use NativeTabContext.identifier (\"$identifier\")"
+    }
+    return tab
+}
 
 @OptIn(ExperimentalNativeApi::class)
 private class TabBarDelegate(
