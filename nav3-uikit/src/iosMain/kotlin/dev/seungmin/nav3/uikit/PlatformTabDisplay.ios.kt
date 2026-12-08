@@ -20,6 +20,7 @@ internal actual fun <T : Any> PlatformTabDisplay(
     onTabSelected: (index: Int) -> Unit,
     onBack: (tab: Int) -> Unit,
     options: NavDisplayOptions<T>,
+    tabBarColors: NativeTabBarColors,
     tabBar: @Composable () -> Unit,
     modifier: Modifier,
 ) {
@@ -43,7 +44,7 @@ internal actual fun <T : Any> PlatformTabDisplay(
 
     // See PlatformNavDisplay: a tab selection or pop the app did not follow is undone here.
     nativeChanges.intValue
-    SideEffect { coordinator.update(tabs, entries, overlays, selectedTab, parentLocals) }
+    SideEffect { coordinator.update(tabs, entries, overlays, selectedTab, tabBarColors, parentLocals) }
     DisposableEffect(coordinator) { onDispose { coordinator.dispose() } }
 
     // On an open iPhone Duo the tab bar only appears in the vertical bar when the tab bar
@@ -59,6 +60,7 @@ internal actual fun <T : Any> PlatformStackTabDisplay(
     onTabSelected: (index: Int) -> Unit,
     onBack: () -> Unit,
     options: NavDisplayOptions<T>,
+    tabBarColors: NativeTabBarColors,
     tabBar: @Composable () -> Unit,
     modifier: Modifier,
 ) {
@@ -71,6 +73,7 @@ internal actual fun <T : Any> PlatformStackTabDisplay(
         onTabSelected = onTabSelected,
         onBack = { onBack() },
         options = options,
+        tabBarColors = tabBarColors,
         tabBar = tabBar,
         modifier = modifier,
     )

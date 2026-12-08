@@ -8,6 +8,7 @@ Every user-visible change to `dev.seungmin.nav3:nav3-uikit` is recorded here, in
 
 - `badge` on `NativeTab` and `NativeTabRoot`, shown as the tab's `badgeValue` on iOS and in the default tab bar elsewhere ([#7](https://github.com/ysmsm/nav3-uikit/issues/7)).
 - `NativeTabBarHidden`, which hides the tab bar of `NativeTabDisplay` from a screen's state ([#7](https://github.com/ysmsm/nav3-uikit/issues/7)).
+- `tabBarColors` on `NativeTabDisplay`, with `NativeTabBarColors` for the colors of the tab icons, titles, and badges ([#9](https://github.com/ysmsm/nav3-uikit/issues/9)).
 
 ## [0.1.0-dev01] - 2026-10-17
 

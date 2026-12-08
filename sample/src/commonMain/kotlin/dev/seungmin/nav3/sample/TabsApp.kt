@@ -26,6 +26,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import dev.seungmin.nav3.uikit.NativeNavigation
 import dev.seungmin.nav3.uikit.NativeTab
+import dev.seungmin.nav3.uikit.NativeTabBarColors
 import dev.seungmin.nav3.uikit.NativeTabBarHidden
 import dev.seungmin.nav3.uikit.NativeTabDisplay
 import dev.seungmin.nav3.uikit.SheetDetent
@@ -41,7 +42,18 @@ expect fun verticalBarEdge(): String?
 /** A pushed screen that hides the tab bar from its state. */
 @Serializable data object Panel : Route
 
-/** [onSignOut], when set, adds a Sign out button to the Home tab. */
+/** Tab bar colors far from the system ones, so that a screenshot shows which colors apply. */
+private val SampleTabBarColors = NativeTabBarColors(
+    selectedIcon = Color(0xFFE8590C),
+    unselectedIcon = Color(0xFF2B8A3E),
+    badge = Color(0xFF1C7ED6),
+    badgeContent = Color(0xFFFFE066),
+)
+
+/**
+ * [onSignOut], when set, adds a Sign out button to the Home tab. `NAV3_TAB_COLORS` starts the tab
+ * bar in [SampleTabBarColors]; the Search tab turns them on and off.
+ */
 @Composable
 fun TabsApp(onSignOut: (() -> Unit)? = null) {
     CompositionLocalProvider(LocalAccent provides Color(0xFF8A3FD1)) {
@@ -51,6 +63,7 @@ fun TabsApp(onSignOut: (() -> Unit)? = null) {
         val backStacks = listOf(home, search, profile)
         var selected by rememberSaveable { mutableIntStateOf(0) }
         var homeBadge by rememberSaveable { mutableIntStateOf(0) }
+        var colored by rememberSaveable { mutableStateOf(launchFlag("NAV3_TAB_COLORS") != null) }
         // Only the selected tab can be interacted with, so screens act on its back stack.
         val current: NavBackStack<NavKey> = backStacks[selected]
         val describe = { stack: List<NavKey> -> stack.joinToString(" > ") }
@@ -76,6 +89,7 @@ fun TabsApp(onSignOut: (() -> Unit)? = null) {
                 rememberSaveableStateHolderNavEntryDecorator(),
                 rememberViewModelStoreNavEntryDecorator(),
             ),
+            tabBarColors = if (colored) SampleTabBarColors else NativeTabBarColors(),
             entryProvider = entryProvider {
                 entry<Home>(metadata = NativeNavigation.title("Home", large = true)) {
                     TabScreen(names[selected], describe(current)) {
@@ -97,6 +111,9 @@ fun TabsApp(onSignOut: (() -> Unit)? = null) {
                         Button("Open detail 2") { current += Detail(2) }
                         Button("Add Home badge") { homeBadge++ }
                         Button("Clear Home badge") { homeBadge = 0 }
+                        Button(if (colored) "Use system tab colors" else "Use sample tab colors") {
+                            colored = !colored
+                        }
                     }
                 }
                 entry<Profile>(metadata = NativeNavigation.title("Profile", large = true)) {
