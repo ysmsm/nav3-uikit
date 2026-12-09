@@ -17,3 +17,6 @@ actual fun nativeStackSizes(): String? = null
 
 @Composable
 actual fun rootChildCount(): Int? = null
+
+@Composable
+actual fun nativeTabBadges(): String? = null

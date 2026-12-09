@@ -10,31 +10,38 @@ extension SampleUITestCase {
             usleep(200_000)
         } while Date() < deadline
         snapshot("failure")
+        let values = matches.allElementsBoundByIndex.map { String(describing: $0.value) }
+        let reports = tabBadgeLabels().map(\.label)
         XCTFail(
-            "tab \(name) has no badge \(badge):\n" + matches.debugDescription
+            "tab \(name) has no badge \(badge): button values [\(values.joined(separator: ", "))], sample reports "
+                + (reports.isEmpty ? "no tabBadges= label" : reports.joined(separator: " | "))
                 + "\ntab bar:\n" + app.tabBars.firstMatch.debugDescription,
             file: file, line: line
         )
     }
 
     /// The badge of a tab button, or nil without a badge. UIKit reports it in the button's value,
-    /// badge "1" as "1 item" and badge "2" as "2 items". Where the value is empty, as on iOS 26,
-    /// the badge is a text inside the button or over it in the tab bar.
+    /// badge "1" as "1 item" and badge "2" as "2 items". iOS 26 leaves the badge out of the
+    /// accessibility tree, so where the value is empty this reads the sample's
+    /// "tabBadges=Home:-,Search:1" label, which reads each `UITab`'s badge back from UIKit.
     func tabBadge(_ button: XCUIElement) -> String? {
         if let value = button.value as? String, !value.isEmpty {
             return value.split(separator: " ").first.map(String.init)
         }
-        guard button.exists else { return nil }
-        let isBadge = { (text: XCUIElement) in text.exists && !text.label.isEmpty && text.label != button.label }
-        if let inside = button.staticTexts.allElementsBoundByIndex.first(where: isBadge) {
-            return inside.label
+        guard button.exists, let label = tabBadgeLabels().first?.label else { return nil }
+        for tab in label.dropFirst("tabBadges=".count).split(separator: ",") {
+            let parts = tab.split(separator: ":", maxSplits: 1).map(String.init)
+            if parts.count == 2, parts[0] == button.label { return parts[1] == "-" ? nil : parts[1] }
         }
-        let tabBar = app.tabBars.firstMatch
-        guard tabBar.exists else { return nil }
-        let frame = button.frame
-        return tabBar.staticTexts.allElementsBoundByIndex
-            .first { isBadge($0) && $0.frame.intersects(frame) }?
-            .label
+        return nil
+    }
+
+    /// The sample's "tabBadges=" labels, the ones on screen first: a screen that is not shown can
+    /// keep an older reading.
+    func tabBadgeLabels() -> [XCUIElement] {
+        let labels = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "tabBadges="))
+            .allElementsBoundByIndex.filter(\.exists)
+        return labels.filter(\.isHittable) + labels.filter { !$0.isHittable }
     }
 }
 

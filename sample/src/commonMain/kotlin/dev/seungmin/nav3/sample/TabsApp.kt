@@ -242,5 +242,6 @@ private fun TabScreen(tab: String, backStack: String, content: @Composable () ->
             "container=${containerPlacement() ?: "?"}",
             style = TextStyle(fontSize = 12.sp, color = Color.Gray),
         )
+        nativeTabBadges()?.let { BasicText("tabBadges=$it", style = TextStyle(fontSize = 12.sp, color = Color.Gray)) }
     }
 }

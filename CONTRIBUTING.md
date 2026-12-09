@@ -71,6 +71,8 @@ Two environment variables change what the tests run. `xcodebuild` passes a varia
 
 The tests find the back button by its `BackButton` identifier and the tabs by label, not through `app.navigationBars` or `app.tabBars`, because on iPhone Duo both move into the vertical bar.
 
+A tab's badge is read from its button's accessibility value ("1 item"). iOS 26 leaves the badge out of the accessibility tree, so where the value is empty the tests read the `tabBadges=Home:-,Search:1,Profile:-` label that the tab and restart samples show on iOS, which reads each `UITab`'s `badgeValue` back from the tab bar controller.
+
 ### Testing on iPhone Duo
 
 A new iPhone Duo simulator starts closed and shows the outer display, so the commands above cover the closed device. Neither `simctl` nor XCUITest can open the device, so open it by hand before running the tests on the inner display. The outer display does not rotate, so `testTabBarPlacementLandscape` skips itself there.

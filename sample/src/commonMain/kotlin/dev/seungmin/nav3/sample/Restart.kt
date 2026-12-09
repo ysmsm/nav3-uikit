@@ -69,6 +69,7 @@ fun RestartApp() {
                     Button("Restart on Second") { finish(1) }
                     Button("Open sheet") { stacks[key.tab] += Settings }
                     Button("Second badge: $badge") { badge++ }
+                    nativeTabBadges()?.let { BasicText("tabBadges=$it") }
                 }
             }
             // A sheet that a new root must dismiss.
