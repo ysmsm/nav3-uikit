@@ -14,7 +14,11 @@ import platform.UIKit.UINavigationControllerDelegateProtocol
 import platform.UIKit.UIViewController
 import platform.UIKit.navigationItem
 import platform.UIKit.transitionCoordinator
+import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.NSObject
+import platform.darwin.dispatch_after
+import platform.darwin.dispatch_get_main_queue
+import platform.darwin.dispatch_time
 
 /**
  * Keeps a [UINavigationController] (plus a chain of presented sheets and overlays) in sync with
@@ -66,8 +70,14 @@ internal class UIKitNavigationCoordinator<T : Any>(
     private val stack = mutableListOf<EntryHost<T>>()
     private val modals = mutableListOf<EntryHost<T>>()
 
-    /** Hosts being animated out; their content stays composed until the transition ends. */
+    /**
+     * Hosts being animated out, or still on screen until UIKit applies a stack it deferred; their
+     * content stays composed until then.
+     */
     private val retiring = mutableListOf<EntryHost<T>>()
+
+    /** Modals being dismissed; their content stays composed until the dismissal ends. */
+    private val dismissing = mutableListOf<EntryHost<T>>()
 
     /**
      * Hosts UIKit removed on its own. They stay composed until the next [setEntries], so that when
@@ -86,7 +96,10 @@ internal class UIKitNavigationCoordinator<T : Any>(
      * way. They are applied again once that content has left composition.
      */
     private var waitingForRetired = false
-    private val onRetiredContentLeft = weakly(this) { it.retiredContentLeft() }
+    private val onRetiredChanged = weakly(this) { it.retiredChanged() }
+
+    /** What this navigator holds, for the other navigators of the display. */
+    private val heldHosts = weaklyGet(this, emptyList()) { it.held() }
 
     /**
      * A stack given to UIKit while a transition was running reaches UIKit in one of two ways, and
@@ -95,13 +108,16 @@ internal class UIKitNavigationCoordinator<T : Any>(
      *
      * - [settingNativeStack]: UIKit ends the running transition inside the `setViewControllers`
      *   call (iOS 26 and later).
-     * - [pendingTop]: UIKit keeps its stack and applies the call after the running transition,
-     *   then calls `didShow` again (iOS 18). This is the top controller of that call.
+     * - [pendingStack]: UIKit keeps its stack and applies the call after the running transition,
+     *   then calls `didShow` again (iOS 18). This is the stack of the last call, kept until UIKit
+     *   shows it. If UIKit never applies it, for example because its tab was switched away during
+     *   the transition, [checkPending] gives up waiting once UIKit is idle.
      */
     private var settingNativeStack = false
-    private var pendingTop: UIViewController? = null
+    private var pendingStack: List<UIViewController>? = null
+    private var pendingCheckScheduled = false
 
-    /** A transition this coordinator started has not reported `didShow` yet. */
+    /** An animated change this coordinator made has not reported `didShow` yet. */
     private var transitionInFlight = false
 
     /** A modal is waiting for the container to be in a window, which it needs to be presented. */
@@ -132,7 +148,8 @@ internal class UIKitNavigationCoordinator<T : Any>(
         navigationController.delegate = navigationDelegate
         navigationController.setNavigationBarHidden(true, animated = false)
         configureNavigationController(navigationController)
-        retired.addListener(onRetiredContentLeft)
+        retired.addListener(onRetiredChanged)
+        retired.addHolder(heldHosts)
     }
 
     /**
@@ -160,6 +177,10 @@ internal class UIKitNavigationCoordinator<T : Any>(
         if (syncStack(entries.subList(0, pushCount), animated)) {
             syncModals(entries.subList(pushCount, entries.size), animated)
             hasApplied = true
+        } else {
+            // A sheet or overlay that leaves can be what the stack waits for, as when its entry
+            // becomes the root.
+            dismissLeavingModals(entries.subList(pushCount, entries.size), animated)
         }
         detached.forEach(::retire)
         detached.clear()
@@ -169,15 +190,24 @@ internal class UIKitNavigationCoordinator<T : Any>(
     fun dispose() {
         disposed = true
         navigationController.delegate = null
-        retired.removeListener(onRetiredContentLeft)
-        (stack + modals + retiring + detached).forEach(::retire)
+        retired.removeListener(onRetiredChanged)
+        retired.removeHolder(heldHosts)
+        val hosts = held()
         stack.clear()
         modals.clear()
         retiring.clear()
+        dismissing.clear()
         detached.clear()
-        pendingTop = null
+        pendingStack = null
+        // The controllers leave this container now, so that a navigator that takes a host over
+        // gets a controller that no other navigation controller or navigation bar still holds.
+        navigationController.setViewControllers(emptyList<UIViewController>(), animated = false)
+        hosts.forEach(::retire)
         if (ownsRetired) retired.clear()
     }
+
+    /** Every host this navigator holds: shown, or leaving its containers. */
+    private fun held(): List<EntryHost<T>> = stack + modals + retiring + dismissing + detached
 
     /** Applies [entries] to the navigation stack; false when it has to wait for a retired host. */
     private fun syncStack(entries: List<NavEntry<T>>, animated: Boolean): Boolean {
@@ -186,7 +216,7 @@ internal class UIKitNavigationCoordinator<T : Any>(
             // UIKit can still show other screens than the hosts, for example after a change it
             // made at the end of a transition. Not while a transition runs: UIKit's stack then
             // differs on purpose.
-            if (!transitionInFlight && pendingTop == null && navigationController.transitionCoordinator == null) {
+            if (!transitionInFlight && pendingStack == null && navigationController.transitionCoordinator == null) {
                 reconcileNative()
             }
             return true
@@ -198,10 +228,29 @@ internal class UIKitNavigationCoordinator<T : Any>(
         val added = entries.drop(common)
         if (added.any { !canHost(it, overlay = null, pushed = true, removed) }) {
             waitingForRetired = true
+            // Off screen, the screens that leave go now: another navigator of the display may
+            // wait for one of them while this one waits for a screen that navigator shows.
+            val leaving = removed.filter { host -> added.none { it.contentKey == host.contentKey } }
+            if (navigationController.view.window == null && leaving.isNotEmpty()) {
+                stack.removeAll { host -> leaving.any { it === host } }
+                applyStack(animated = false)
+                leaving.forEach(::retire)
+            }
             return false
         }
         stack.removeFrom(common)
         added.forEach { stack += hostFor(it, overlay = null, pushed = true, removed) }
+        // Only a change of the top controller produces a transition (and a didShow callback).
+        val transition = animated && stack.lastOrNull() !== oldTop
+        applyStack(transition)
+        // Screens stay composed while a transition animates them out, or until UIKit applies a
+        // change it deferred until the running transition ends, because they are still shown.
+        if (transition || pendingStack != null) retiring += removed else removed.forEach(::retire)
+        return true
+    }
+
+    /** Gives UIKit the hosts' stack, after setting up each host for its place in it. */
+    private fun applyStack(animated: Boolean) {
         // UIKit shows a back button for any item with a back action, even the root, and hides the
         // tab bar for a root with hidesBottomBarWhenPushed. Set before setViewControllers, which
         // reads the flag.
@@ -218,28 +267,12 @@ internal class UIKitNavigationCoordinator<T : Any>(
             }
         }
 
-        // Only a change of the top controller produces a transition (and a didShow callback).
-        val transition = animated && stack.lastOrNull() !== oldTop
-        setNativeStack(transition)
-        if (transition) retiring += removed else removed.forEach(::retire)
-        return true
+        setNativeStack(animated)
     }
 
     private fun syncModals(entries: List<NavEntry<T>>, animated: Boolean) {
-        val common = updateCommonPrefix(modals, entries)
-
-        if (common < modals.size) {
-            // Dismissing the presenter's child dismisses everything presented above it too.
-            val presenter = presenterFor(common)
-            val removed = modals.removeFrom(common)
-            modalTransitionInFlight = true
-            presenter.dismissViewControllerAnimated(animated) {
-                removed.forEach(::retire)
-                modalTransitionInFlight = false
-                setEntries(latestEntries, latestOverlays)
-            }
-            return
-        }
+        if (dismissLeavingModals(entries, animated)) return
+        val common = modals.size
 
         if (common < entries.size) {
             val presenter = presenterFor(common)
@@ -264,6 +297,27 @@ internal class UIKitNavigationCoordinator<T : Any>(
                 setEntries(latestEntries, latestOverlays) // presents the next modal, if any
             }
         }
+    }
+
+    /**
+     * Dismisses the modals that [entries] no longer start with; true when a dismissal started.
+     * The entries are applied again once it has finished.
+     */
+    private fun dismissLeavingModals(entries: List<NavEntry<T>>, animated: Boolean): Boolean {
+        val common = updateCommonPrefix(modals, entries)
+        if (common == modals.size) return false
+        // Dismissing the presenter's child dismisses everything presented above it too.
+        val presenter = presenterFor(common)
+        val removed = modals.removeFrom(common)
+        dismissing += removed
+        modalTransitionInFlight = true
+        presenter.dismissViewControllerAnimated(animated) {
+            // Not those that dispose() retired already, which another navigator may show by now.
+            removed.filter { host -> dismissing.removeAll { it === host } }.forEach(::retire)
+            modalTransitionInFlight = false
+            setEntries(latestEntries, latestOverlays)
+        }
+        return true
     }
 
     /**
@@ -292,8 +346,10 @@ internal class UIKitNavigationCoordinator<T : Any>(
     }
 
     /**
-     * Whether [entry] can be shown now: no host composes it, or one that does can show it again.
-     * Otherwise the new host has to wait until that content has left composition.
+     * Whether [entry] can be shown now: no host composes it, or one that [hostFor] can take shows
+     * it again. Otherwise the new host has to wait until that content has left composition or the
+     * host that composes it is retired: a sheet or overlay still up or being dismissed, or a host
+     * that another navigator of the display still holds.
      */
     private fun canHost(
         entry: NavEntry<T>,
@@ -301,11 +357,10 @@ internal class UIKitNavigationCoordinator<T : Any>(
         pushed: Boolean,
         removed: List<EntryHost<T>> = emptyList(),
     ): Boolean {
-        val composing = (removed + detached + retiring).filter { it.contentKey == entry.contentKey && it.isComposed }
-        if (composing.any { canReuse(it, entry, overlay, pushed) }) return true
-        if (composing.isNotEmpty()) return false
-        return retired.holds(entry.contentKey) { canReuse(it, entry, overlay, pushed) } ||
-            !retired.holds(entry.contentKey) { true }
+        val reusable = { host: EntryHost<T> -> canReuse(host, entry, overlay, pushed) }
+        val takeable = (removed + detached + retiring).filter { it.contentKey == entry.contentKey && it.isComposed }
+        if (takeable.any(reusable)) return true
+        return retired.holds(entry.contentKey, reusable) || !retired.composes(entry.contentKey)
     }
 
     private fun canReuse(
@@ -326,7 +381,7 @@ internal class UIKitNavigationCoordinator<T : Any>(
         retired.add(host)
     }
 
-    private fun retiredContentLeft() {
+    private fun retiredChanged() {
         if (!waitingForRetired || disposed) return
         setEntries(latestEntries, latestOverlays, latestAnimate)
     }
@@ -335,6 +390,8 @@ internal class UIKitNavigationCoordinator<T : Any>(
         if (modalIndex == 0) navigationController else modals[modalIndex - 1].viewController
 
     private fun onContainerAppeared() {
+        // A tab switched away during a transition can come back with UIKit's change half done.
+        if (pendingStack != null && navigationController.transitionCoordinator == null) recoverPending()
         if (!waitingForWindow) return
         waitingForWindow = false
         setEntries(latestEntries, latestOverlays)
@@ -346,15 +403,15 @@ internal class UIKitNavigationCoordinator<T : Any>(
     }
 
     fun onDidShow() {
-        val pending = pendingTop
+        val pending = pendingStack
         if (pending != null) {
             // The end of the transition that was running when UIKit got the hosts' stack. The
             // screens animated out by that stack are still on screen.
-            if (navigationController.viewControllers.lastOrNull() !== pending) {
+            if (!nativeShows(pending)) {
                 updateTopChrome()
                 return
             }
-            pendingTop = null
+            pendingStack = null
         }
         retiring.forEach(::retire)
         retiring.clear()
@@ -382,22 +439,65 @@ internal class UIKitNavigationCoordinator<T : Any>(
 
     /** Puts UIKit's stack back to the hosts' if it shows other controllers. */
     private fun reconcileNative() {
+        if (!nativeShows(stack.map { it.viewController })) setNativeStack(animated = false)
+    }
+
+    private fun nativeShows(controllers: List<UIViewController>): Boolean {
         val native = navigationController.viewControllers
-        val matches = native.size == stack.size && native.indices.all { native[it] === stack[it].viewController }
-        if (!matches) setNativeStack(animated = false)
+        return native.size == controllers.size && native.indices.all { native[it] === controllers[it] }
     }
 
     /** Gives UIKit the hosts' stack; with [animated], expects a transition and its `didShow`. */
     private fun setNativeStack(animated: Boolean) {
-        val top = stack.lastOrNull()?.viewController
+        val wanted = stack.map { it.viewController }
         settingNativeStack = true
         try {
-            navigationController.setViewControllers(stack.map { it.viewController }, animated)
+            navigationController.setViewControllers(wanted, animated)
         } finally {
             settingNativeStack = false
         }
-        pendingTop = top?.takeIf { navigationController.viewControllers.lastOrNull() !== it }
-        if (animated) transitionInFlight = true
+        // A call made while UIKit still holds an earlier one waits too, even when UIKit already
+        // shows its stack: UIKit applies the earlier call first.
+        pendingStack = wanted.takeIf { pendingStack != null || !nativeShows(it) }
+        // A change without animation ends any transition (iOS 26 and later) or waits for it
+        // through pendingStack (iOS 18).
+        transitionInFlight = animated
+        if (pendingStack != null) schedulePendingCheck()
+    }
+
+    /** Checks [pendingStack] once the running transition, if any, has ended. */
+    private fun schedulePendingCheck() {
+        if (pendingCheckScheduled) return
+        pendingCheckScheduled = true
+        val check = weakly(this) { it.checkPending() }
+        // Shortly after the transition: UIKit applies a deferred call as it ends.
+        val later = { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, PENDING_CHECK_DELAY), dispatch_get_main_queue(), check) }
+        val queued = navigationController.transitionCoordinator
+            ?.animateAlongsideTransition(null) { _ -> later() } == true
+        if (!queued) later()
+    }
+
+    private fun checkPending() {
+        pendingCheckScheduled = false
+        if (disposed || pendingStack == null) return
+        if (navigationController.transitionCoordinator != null) {
+            schedulePendingCheck()
+            return
+        }
+        recoverPending()
+    }
+
+    /**
+     * UIKit is idle but has not reported the stack it was given: it applied it without `didShow`,
+     * or dropped it. Stops waiting and gives UIKit the hosts' stack, if it shows another.
+     */
+    private fun recoverPending() {
+        pendingStack = null
+        retiring.forEach(::retire)
+        retiring.clear()
+        transitionInFlight = false
+        reconcileNative()
+        updateTopChrome()
     }
 
     fun onSheetDismissedByUser(host: EntryHost<T>) {
@@ -467,6 +567,15 @@ internal fun <C : Any> weakly(target: C, action: (C) -> Unit): () -> Unit {
     val weak = WeakReference(target)
     return { weak.value?.let(action) }
 }
+
+@OptIn(ExperimentalNativeApi::class)
+private fun <C : Any, R> weaklyGet(target: C, default: R, read: (C) -> R): () -> R {
+    val weak = WeakReference(target)
+    return { weak.value?.let(read) ?: default }
+}
+
+/** How long after a transition [UIKitNavigationCoordinator] checks a stack UIKit deferred, in ns. */
+private const val PENDING_CHECK_DELAY = 150_000_000L
 
 @OptIn(ExperimentalNativeApi::class)
 private fun <T : Any> backAction(coordinator: UIKitNavigationCoordinator<T>, host: EntryHost<T>): UIAction {

@@ -39,7 +39,8 @@ jobs:
           cache-disabled: true
 
       - name: Upload to the Central Portal
-        run: ./gradlew :nav3-uikit:publishToMavenCentral -Pnav3.version="${GITHUB_REF_NAME#v}"
+        # Publishing to Maven Central took over 15 minutes for 0.1.0-dev02, past the plugin's default wait.
+        run: ./gradlew :nav3-uikit:publishToMavenCentral -Pnav3.version="${GITHUB_REF_NAME#v}" -PSONATYPE_CLOSE_TIMEOUT_SECONDS=3600
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}

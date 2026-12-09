@@ -61,7 +61,7 @@ The test classes and what each covers:
 - `TabRestartSheetUITests` drives the restart sample: a badge that stays on its tab when new roots replace the tab's `UITab`, and a sheet that a new root dismisses.
 - `StackTabsUITests` drives the single back stack tab sample: each tab's part of the back stack, selecting a tab that is not in the back stack, swipe-back, reselecting a tab, programmatic selection, a sheet, a screen that hides the tab bar, and controller release.
 - `ComposeContainersUITests` runs the tab sample with `NAV3_CONTAINERS=compose`: no UIKit navigation or tab bar, push and pop through the app's buttons, a sheet entry shown as a screen, edge swipe-back, back at another tab's root selecting the first tab, switching tabs and the badge in the Compose tab bar, and `tabBarHidden()` and `NativeTabBarHidden` leaving out that bar.
-- `HostReuseUITests` and `TabHostReuseUITests` add a screen again while the screen that showed it is still leaving: reopening it during and just after the pop animation, from a deeper stack, and a tab whose new root is an entry its old stack had composed. They check that the app keeps running, that the native stack matches the back stack, and that the controllers are released.
+- `HostReuseUITests`, `TabHostReuseUITests`, and `StackTabHostReuseUITests` add a screen again while the screen that showed it is still leaving or still shown another way: reopening it during and just after the pop animation, from a deeper stack, a sheet whose entry becomes the pushed root, a tab whose new root is an entry its old stack had composed, a tab's root leaving under a pushed screen, a tab that gets a new root while its sheet is being dismissed, and a screen that moves to a tab earlier in the tab bar with the single back stack overload. They also drop a screen while the next push still animates and switch tabs while a push waits for the running one, the changes iOS 18 defers until a transition ends. They check that the app keeps running, that the native stack matches the back stack, that UIKit's pops still reach the app, and that the controllers are released. Controls such as `Pop and reopen`, `Push next and drop this`, `Restart tab under sheet`, and `Push two and switch tab` schedule their changes from the app, because XCUITest waits for UIKit to be idle before each tap and so never lands inside a transition.
 - `VerticalBarUITests` reads the vertical bar edge each screen reports and checks that the tab buttons and the back button sit on that edge and that the Compose content stays clear of them. Where the device reports no vertical bar, it checks that the tab bar is at the bottom.
 
 Two environment variables change what the tests run. `xcodebuild` passes a variable prefixed with `TEST_RUNNER_` to the test runner without the prefix.
@@ -70,6 +70,8 @@ Two environment variables change what the tests run. `xcodebuild` passes a varia
 - `TEST_RUNNER_NAV3_HOST=interop` runs the tests with the containers embedded in Compose.
 
 The tests find the back button by its `BackButton` identifier and the tabs by label, not through `app.navigationBars` or `app.tabBars`, because on iPhone Duo both move into the vertical bar.
+
+A tab's badge is read from its button's accessibility value ("1 item"). iOS 26 leaves the badge out of the accessibility tree, so where the value is empty the tests read the `tabBadges=Home:-,Search:1,Profile:-` label that the tab and restart samples show on iOS, which reads each `UITab`'s `badgeValue` back from the tab bar controller.
 
 ### Testing on iPhone Duo
 

@@ -72,6 +72,15 @@ fun tabItem(root: Any?): TabItem = when (root) {
 expect fun AppTabBar(roots: List<Any?>, selected: Int, badges: List<String?> = emptyList(), onSelect: (Int) -> Unit)
 
 /**
+ * Each native tab's title and badge as UIKit holds them, such as "Home:-,Search:1,Profile:-" ("-"
+ * for no badge), read back from the `UITab`s of the tab bar controller that shows the screen. The UI
+ * tests read it where iOS 26 leaves the badge out of the accessibility tree. Null outside a native
+ * tab display.
+ */
+@Composable
+expect fun nativeTabBadges(): String?
+
+/**
  * The tab bar drawn in Compose: on platforms other than iOS, and on iOS with
  * `NativeContainers.Compose`. A badge sits next to its tab's title, outside the tab's button, so the
  * button's label stays the title.

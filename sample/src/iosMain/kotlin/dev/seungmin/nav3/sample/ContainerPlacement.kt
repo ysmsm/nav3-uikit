@@ -48,11 +48,19 @@ private fun describePlacement(screen: UIViewController): String {
 @Composable
 actual fun nativeStackSizes(): String? = pollController(::describeStackSizes)
 
-private fun describeStackSizes(screen: UIViewController): String? {
+/** The tab bar controller that holds [screen], or null outside a native tab display. */
+private fun tabBarController(screen: UIViewController): UITabBarController? {
     var container: UIViewController? = screen
-    while (container != null && container !is UITabBarController) container = container.parentViewController
+    while (container != null) {
+        if (container is UITabBarController) return container
+        container = container.parentViewController
+    }
+    return null
+}
+
+private fun describeStackSizes(screen: UIViewController): String? {
     // Outside a tab display: the screen's own navigation stack.
-    val tabs = container as? UITabBarController ?: return screen.navigationController?.viewControllers?.size?.toString()
+    val tabs = tabBarController(screen) ?: return screen.navigationController?.viewControllers?.size?.toString()
     // Tabs built from UITab objects are not listed in viewControllers.
     return tabs.tabs.joinToString(",") {
         ((it as UITab).viewController as? UINavigationController)?.viewControllers?.size?.toString() ?: "-"
@@ -65,3 +73,12 @@ actual fun rootChildCount(): Int? = pollController { controller ->
     while (true) root = root.parentViewController ?: break
     root.childViewControllers.size
 }
+
+@Composable
+actual fun nativeTabBadges(): String? = pollController(::describeTabBadges)
+
+private fun describeTabBadges(screen: UIViewController): String? =
+    tabBarController(screen)?.tabs?.joinToString(",") {
+        val tab = it as UITab
+        "${tab.title}:${tab.badgeValue ?: "-"}"
+    }

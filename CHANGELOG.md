@@ -4,6 +4,12 @@ Every user-visible change to `dev.seungmin.nav3:nav3-uikit` is recorded here, in
 
 ## [Unreleased]
 
+### Fixed
+
+- iOS: the app no longer crashes when a sheet's entry becomes the pushed root while the sheet is still up, or when a tab gets a new root while its sheet is being dismissed and the new stack shows the same sheet. The screen waits until the sheet's content has left.
+- iOS: with the single back stack overload of `NativeTabDisplay`, the app no longer crashes when an entry moves to a tab that comes earlier in the tab bar, for example when the app removes a tab's root from the back stack.
+- iOS 18: a change UIKit defers until the running transition ends no longer leaves the display waiting for it when UIKit never applies it, for example when the tab is switched away during the transition, which stopped swipe-back from reaching `onBack`. Screens such a change removes stay drawn until UIKit applies it, instead of going blank during the transition.
+
 ## [0.1.0-dev02] - 2026-12-08
 
 The library now implements what Navigation 3 supports on each platform and hands the app the UIKit objects, instead of describing bars, tabs, and sheets in its own types. On iOS the app sets titles, bar buttons, tab images, badges, colors, and sheet detents on the `UINavigationItem`, `UITab`, `UITabBarController`, and `UISheetPresentationController` it is given. Code written for 0.1.0-dev01 needs changes; the README shows the new API.

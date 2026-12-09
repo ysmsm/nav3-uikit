@@ -55,6 +55,16 @@ class TopLevelBackStack<T : Any>(startKey: T) {
         updateBackStack()
     }
 
+    /** Moves the current tab's top key to the top of [key]'s tab and selects that tab. Not in the recipe. */
+    fun moveTopTo(key: T) {
+        val moved = topLevelStacks[topLevelKey]?.takeIf { it.size > 1 }?.removeLastOrNull() ?: return
+        val stack = topLevelStacks.remove(key) ?: mutableStateListOf(key)
+        stack += moved
+        topLevelStacks[key] = stack
+        topLevelKey = key
+        updateBackStack()
+    }
+
     fun removeLast() {
         val removedKey = topLevelStacks[topLevelKey]?.removeLastOrNull()
         topLevelStacks.remove(removedKey)
@@ -117,6 +127,8 @@ fun StackTabsApp() {
                     StackTabScreen(describe()) {
                         Button("ViewModel taps: ${vm.taps}") { vm.taps++ }
                         Button("Push detail ${key.id + 10}") { topLevel.add(Detail(key.id + 10)) }
+                        // The screen moves to a tab that comes earlier in the tab bar.
+                        if (topLevel.topLevelKey != Home) Button("Move to Home tab") { topLevel.moveTopTo(Home) }
                     }
                 }
                 entry<Settings>(metadata = sheet(medium = true)) {
